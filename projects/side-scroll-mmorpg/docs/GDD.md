@@ -1,4 +1,4 @@
-# GDD v0.1 — 2D MMORPG
+# GDD v0.2 — 2D MMORPG
 2026-12-31 / DESIGN / 수치와 명칭은 튜닝 가설. 사용자가 확정한 것은 장르, 원작 참고 범위와 독자적 2D 디자인 방향이다.
 
 ## 1. 목표
@@ -40,3 +40,6 @@ Secondary 후보: Arcane Odyssey (https://www.roblox.com/games/3272915504/Arcane
 
 ## 6. 기획/개발 단계
 D0 이 문서 및 성장 설계 초안 → D1 전투 및 직업별 상세 스킬 → D2 장비·강화·경제 → D3 월드·퀘스트·보스 콘텐츠 → D4 소셜/라이브/BM → T0 2D 기술/에셋 파이프라인 비교 검증 → P0 한 루프 검증 → 데이터 기반 콘텐츠 확대. 모든 단계는 상호 연결; 변경은 정본 문서에 반영. 구현 완료/Studio 검증 완료/게임 완성 분리.
+
+## 7. 상세 정본 및 이번 설계 경계
+전투/직업은 COMBAT_AND_JOBS.md, 장비/경제는 ITEMS_AND_ECONOMY.md, 월드/콘텐츠는 WORLD_AND_CONTENT.md, 소셜/UI/BM은 SOCIAL_UI_LIVEOPS.md, 수치 검토는 BALANCE_AND_GATES.md를 따른다. P0 5–10분은 시험 스킬 및 미니보스까지, Lv10 첫 영구 전직은 10–15분의 확장 세션에서 검증한다. 초기에는 유료 확률형 및 간접 유료 랜덤 보상, paid item 거래를 제외한다. D0–D4 상세 기획 초안은 작성되었으나 출시 전체 콘텐츠 명세/실제 레퍼런스 플레이/Studio 검증/에셋 생산성은 미완료. 다음 T0/T1 기술 실험.
