@@ -1,0 +1,38 @@
+{
+	"name": "SideScrollMMORPGPrototype",
+	"serveAddress": "127.0.0.1",
+	"servePort": 34872,
+	"emitLegacyScripts": true,
+	"tree": {
+		"$className": "DataModel",
+		"$ignoreUnknownInstances": false,
+		"ReplicatedStorage": {
+			"$className": "ReplicatedStorage",
+			"$ignoreUnknownInstances": false,
+			"PrototypeWorldConfig": {
+				"$path": "prototype/WorldConfig.luau"
+			},
+			"PrototypeWorldSimulation": {
+				"$path": "prototype/WorldSimulation.luau"
+			}
+		},
+		"ServerScriptService": {
+			"$className": "ServerScriptService",
+			"$ignoreUnknownInstances": false,
+			"SideScrollPrototypeServer": {
+				"$path": "prototype/PrototypeServer.server.luau"
+			}
+		},
+		"StarterPlayer": {
+			"$className": "StarterPlayer",
+			"$ignoreUnknownInstances": false,
+			"StarterPlayerScripts": {
+				"$className": "StarterPlayerScripts",
+				"$ignoreUnknownInstances": false,
+				"SideScrollPrototypeClient": {
+					"$path": "prototype/PrototypeClient.client.luau"
+				}
+			}
+		}
+	}
+}

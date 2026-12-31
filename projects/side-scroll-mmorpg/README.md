@@ -1,6 +1,6 @@
 # Side-scroll MMORPG (working title)
 
-상태: P0 기술 프로토타입 소스 작성 / 실제 클라이언트 플레이 검증 미완료. 2026-12-31.
+상태: `BOOT_VERIFIED` — 2026-12-31 Studio MCP Play 및 재시작, 2D 스폰, 이동, 점프/착지, 3층 발판, 사다리, 카메라, 몬스터 공격/HUD를 확인했다. 전체 P0 완료 상태는 아니다.
 프로젝트명은 임시 식별자이며 출시명은 미정.
 
 ## 방향
@@ -22,7 +22,27 @@
 - Roblox 공용 규칙: ../../knowledge/GODBASE_MANIFEST.json 및 AGENT_PROTOCOL.md
 - 공용 개발 규칙: q93503128-a11y/dev-playbook
 
-`prototype/`에 2D 좌표 시뮬레이션과 GUI 표현 source가 있다. Studio MCP에서 사용자가 준비한 빈 `Place1`에 주입했지만, Play 시작/종료 호출이 완료되지 않고 Client DataModel이 MCP에서 응답하지 않아 실제 스폰·화면·입력·카메라를 확인하지 못했다. server 이동 모듈의 독립 경로 검증 결과 및 MCP 증상은 [기술 체크포인트](docs/TECH_AND_P0.md)에 기록했다. Studio place 파일 저장, Script Sync/Rojo 설정, 출시명, 원본 시안 이미지 저장은 아직 완료하지 않았다.
+`prototype/`의 네 소스는 2026-12-31 확인 시 Studio Edit DataModel의 네 스크립트와 내용이 일치했다. 현재 MCP Play 시작/종료와 Client 접근은 정상이며, 재시작 후 콘솔 오류는 없었다. 이번 세션에서 `CharacterAutoLoads = false`인 상태로 일반 Roblox Character 없이 서버 좌표 스폰과 GUI 스프라이트가 표시되는 것도 확인했다. 과거 Play 시작/Client 접근 실패의 원인은 이번 실행에서 재현되지 않았다.
+
+## 코드 workflow
+
+프로젝트 코드는 Rojo + Studio MCP + Git으로 관리한다. [default.project.json](default.project.json)은 기존 네 스크립트만 각각의 실제 서비스 경로에 연결한다. DataModel과 서비스의 `$ignoreUnknownInstances`는 `false`로 두어 Rojo가 Workspace, Studio 제작 에셋 및 매핑하지 않은 스크립트를 삭제하지 않도록 했다. `.server.luau`/`.client.luau`는 현재 Script/LocalScript 인스턴스 형식을 유지한다.
+
+현재 저장소 루트의 `rokit.toml`은 Rojo 7.6.0과 Selene 0.30.1을 고정한다. 이 머신에서는 Rokit, Rojo, Selene, Luau LSP CLI가 아직 설치되지 않았고 Studio의 Rojo 플러그인도 확인되지 않았다. 실제 Rojo sync는 아직 연결하지 않았다. StyLua 2.6.0은 설치되어 있으며 현재 prototype의 `--check`를 통과했다.
+
+필요한 도구를 설치한 뒤 저장소 루트에서 `rokit install`을 실행한다. Studio에서는 `rojo plugin install`로 Rojo 플러그인을 설치한 후, 프로젝트 폴더에서 다음 명령을 사용한다.
+
+```powershell
+Set-Location projects/side-scroll-mmorpg
+rojo sourcemap default.project.json --output sourcemap.json
+luau-lsp analyze --platform roblox --sourcemap sourcemap.json prototype
+selene prototype
+stylua --check prototype
+rojo serve
+```
+
+`rojo serve`는 127.0.0.1:34872에서 대기한다. Roblox Studio의 Rojo 플러그인에서 이 서버에 연결하고 나면 코드 변경은 로컬 파일 → Rojo → Studio로 반영한다. Rojo가 아직 연결되지 않은 동안에는 MCP에서 관리 대상 스크립트를 직접 편집하지 않는다. 설치 및 테스트 증거와 미완료 항목은 [기술 체크포인트](docs/TECH_AND_P0.md)에 기록했다.
 
 ## 다음 안전한 단계
-Studio MCP Play lifecycle과 Client DataModel 접근을 복구한 뒤, 동일한 Place1에서 정상 스폰, 2D 표시, 좌우 이동, 점프/착지, 발판 충돌, 측면 카메라만 재검증한다. 그 전에는 실제 플레이 성공으로 표시하지 않는다. 상세 문서의 수치는 튜닝 가설이다.
+
+Rokit/Rojo CLI와 Studio Rojo 플러그인을 설치해 위 소스 맵을 실제 Place1에 연결하고, Rojo 관리 대상 네 스크립트만 반영되는지 확인한다. 이어서 같은 MCP Play 경로를 한 번 더 실행한다. 모바일/2인 동기화, 저장된 place 재개, 전체 P0 수용 테스트는 아직 확인하지 않았다. 상세 문서의 수치는 튜닝 가설이다.
