@@ -54,3 +54,9 @@ Godbase ACTION_RPG_OPEN_WORLD recipe를 가까운 장르 출발점으로 적용(
 - MCP 증상은 DevForum에 기록된 Studio 버그 사례와 일치한다: [Play lifecycle 실패와 빈 Baseplate 재현](https://devforum.roblox.com/t/assistant-updates-studio-built-in-mcp-server-and-playtest-automation/4474643?page=5), [Play-mode 도구의 `Target is not reachable`](https://devforum.roblox.com/t/studio-mcp-play-mode-tools-fail-with-target-is-not-reachable-on-vscode/4648112). 현재 Studio 버전은 MCP에서 확인되지 않았으므로 특정 버전 회귀라고 단정하지 않는다. [공식 Studio MCP 문서](https://create.roblox.com/docs/studio/mcp)는 Play 도구를 설명하지만 캐릭터가 없을 때 Client 브리지가 멈춘다는 조건은 명시하지 않는다.
 - 별도 Baseplate 비교는 수행하지 못했다. 연결된 Studio가 `Place1` 하나뿐이고, 대상은 저장되지 않은 채 Play lifecycle가 멈춰 있다. 다른 place를 열려면 현재 place를 닫아야 하는데, MCP 문서는 미저장 변경을 닫을 때 사용자 저장 대화상자가 필요할 수 있다고 한다. Computer Use 금지 조건에서 이 상태를 닫지 않았다.
 - 이 근거만으로 캐릭터 로딩 코드를 추가하지 않았다. 깨끗한 place와 수정된 프로토타입에서 같은 Play·Client·캡처·종료 호출을 비교할 수 있을 때, 캐릭터 유무를 분리해 재검증한 뒤 숨김 캐릭터 필요 여부를 결정한다.
+
+## 9. Studio 초기화 재확인
+- 후속 요청에서 초기화된 빈 Baseplate를 기대했지만, `list_roblox_studios`는 기존 Studio ID와 `Place1`의 `Play` 상태를 다시 반환했다. 연결된 Studio는 여전히 하나다.
+- Edit DataModel의 Workspace에는 Baseplate와 SpawnLocation만 있지만, DataModel에는 `PrototypeServer`와 `SideScrollPrototypeServer`, `PrototypeClient`와 `SideScrollPrototypeClient`, `PrototypeWorldConfig`, `PrototypeWorldSimulation`이 남아 있다. 시각적으로 빈 Baseplate처럼 보여도 MCP 정상 기준선으로는 깨끗한 place가 아니다.
+- Server 진단은 다시 `CharacterAutoLoads=true; players=0; PrototypeNet=false; PrototypeAnchors=false`였다. `start_stop_play(is_start=false)`는 한 번 호출했으며 `Start play hasn't finished yet`를 반환했다. 이 상태에서는 새 Play 시작, Client·캡처·입력 순서를 기준선 실험으로 재현하지 않았다.
+- 이 후속 점검에서 게임 코드는 수정하지 않았다. 기준선 실험을 재개하려면 `list_roblox_studios`가 별도의 새 Studio 세션을 `Edit` 상태의 빈 DataModel로 반환해야 한다.
