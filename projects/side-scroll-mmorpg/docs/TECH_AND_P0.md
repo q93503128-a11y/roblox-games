@@ -124,3 +124,26 @@ rojo serve --port 34873
 - `default.project.json` now sets `servePort` to `34873`; its bind address remains `127.0.0.1`. Project documentation uses `rojo serve --port 34873` and gives Studio the `localhost:34873` address. No server was started or stopped in response to this follow-up.
 - The earlier assistant-launched 34872 command session was left untouched. It is separate from the user-reported 34873 server; no further server should be started for this project while the connected instance is in use.
 - The follow-up `mcp__Roblox_Studio__list_roblox_studios` call again returned `Transport closed`. The connected Studio DataModel could not be inspected through MCP, so source equality, the sync diff, temporary local edit/revert, unmanaged-object preservation, and the gameplay regression route remain unverified. A Studio plugin connection does not establish those checks by itself.
+
+## 13. 2026-12-31 post-restart MCP and Rojo checkpoint
+
+### Studio connection and live sync
+- `list_roblox_studios` returned Studio `7a0977d1-8038-4865-89e2-9ce89c4338d2` in Edit mode, place ID `125025648620539`. Studio MCP calls for state, tree, scripts, input, console and capture all returned successfully. The Rojo 7.6.0 plugin GUI showed project `SideScrollMMORPGPrototype` connected to `localhost:34873`.
+- The four mapped Studio sources matched their local files after LF normalization. Length and FNV-1a text hashes matched: `WorldConfig` 1084 / `fa35140f`, `WorldSimulation` 3648 / `e0b2f112`, server 7409 / `49c3b48b`, client 31309 / `1ea75f33`.
+- Added the temporary comment `TEMP_ROJO_ROUNDTRIP_20261231` to `prototype/WorldConfig.luau`. The marker appeared in `ReplicatedStorage.PrototypeWorldConfig` through the connected Rojo server. Removed it locally; the Studio source returned to the baseline and the marker was absent from both Studio and Git afterward. This verifies file-to-Studio sync and revert through the live connection.
+- `default.project.json` ownership was respected. Before and after the round trip, Workspace contained `Camera`, `Baseplate` (with `Texture`), `Terrain`, and `SpawnLocation` (with `Decal`). The two expected ModuleScripts and the server Script/client LocalScript were present once at their mapped paths. The Edit DataModel BaseScript scan found the expected server Script and client LocalScript only; no duplicate prototype Scripts were found.
+- The running Rojo server was not started, stopped, or reconfigured during these checks.
+
+### Static analysis
+- `rojo sourcemap default.project.json` and `rojo build default.project.json` passed. The sourcemap described the four mapped instances.
+- `selene update-roblox-std` and `selene prototype` passed in an isolated temporary copy using the pinned Selene 0.30.1 executable: 0 errors, 0 warnings, 0 parse errors. The temporary directory and generated standard library were removed afterward.
+- `stylua --check prototype` passed.
+- Luau LSP 1.71.0 `analyze` passed with the Roblox definitions file and 0 diagnostics. The source and sourcemap were copied to a temporary ASCII path because this Korean workspace path is misread by the CLI; the copy was removed after analysis.
+
+### Existing prototype regression
+- Started Play, verified the client GUI and initial 2D scene at HP 100/100, then stopped and restarted Play. The restart returned to the same spawn/HUD state at HP 100/100. Studio was returned to Edit mode after the check.
+- Replayed input and platform paths: right movement with the player remaining near screen center while the world scrolled, W ladder ascent, jump from the middle to the upper platform, jump/fall back to the middle platform, and S+Space drop-through to the lower floor.
+- The monster attacked and the HUD updated from 100 HP to 93 and later 79. A J attack displayed floating `-12` damage and visibly shortened the monster health bar.
+- Client captures returned for `side-scroll-regression-boot-20261231`, `side-scroll-regression-ladder-up-20261231`, `side-scroll-regression-upper-platform-20261231`, `side-scroll-regression-drop-through-20261231`, `side-scroll-regression-attack-20261231`, and `side-scroll-regression-restart-20261231`.
+- Studio Output contained three `rbxassetid://203785492` asset-type mismatch warnings. That ID is not referenced in this project's source tree, so its origin remains unattributed. No project script error appeared in the captured output.
+- Mobile layout/input, two-player synchronization, persistence/rejoin, and the full P0 acceptance route remain unverified.
