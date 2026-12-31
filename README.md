@@ -249,6 +249,14 @@ projects/power-legends/
 - PREPRODUCTION COMPLETE / READY FOR CODEX P0
 - 다음 단계는 `docs/CODEX_MASTER_IMPLEMENTATION_BRIEF.md`에 따라 P0 reference/asset/Studio 조사부터 시작
 
+### Side-scroll MMORPG (working title)
+
+경로: `projects/side-scroll-mmorpg/`
+
+- 독자적인 HD 2D 횡스크롤 MMORPG, 메이플스토리 게임 구조 참고
+- 상태: DESIGN / 기획 초안, Studio 구현 및 검증 전
+- 프로젝트 GDD, 성장·전직, 기술/P0 계획은 프로젝트 폴더의 docs에 분리 관리
+
 ## 새 프로젝트 추가 규칙
 
 새 Roblox 게임은 다음 최소 구조로 시작합니다.
