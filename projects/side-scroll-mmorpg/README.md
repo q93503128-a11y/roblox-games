@@ -22,27 +22,34 @@
 - Roblox 공용 규칙: ../../knowledge/GODBASE_MANIFEST.json 및 AGENT_PROTOCOL.md
 - 공용 개발 규칙: q93503128-a11y/dev-playbook
 
-`prototype/`의 네 소스는 2026-12-31 확인 시 Studio Edit DataModel의 네 스크립트와 내용이 일치했다. 현재 MCP Play 시작/종료와 Client 접근은 정상이며, 재시작 후 콘솔 오류는 없었다. 이번 세션에서 `CharacterAutoLoads = false`인 상태로 일반 Roblox Character 없이 서버 좌표 스폰과 GUI 스프라이트가 표시되는 것도 확인했다. 과거 Play 시작/Client 접근 실패의 원인은 이번 실행에서 재현되지 않았다.
+이전 Play 경로에서는 스폰, 입력, 발판·사다리, 카메라, 몬스터/HUD가 동작했고 `CharacterAutoLoads = false` 상태에서도 MCP Client에 접근할 수 있었다. 이번 정적 분석에서 `PrototypeClient`와 `PrototypeServer`의 타입 경계 수정이 생겼으며 아직 Studio로 동기화하지 않았다. 따라서 이전 Play 결과는 이번 로컬 수정 코드의 재검증을 대신하지 않는다.
 
 ## 코드 workflow
 
-프로젝트 코드는 Rojo + Studio MCP + Git으로 관리한다. [default.project.json](default.project.json)은 기존 네 스크립트만 각각의 실제 서비스 경로에 연결한다. DataModel과 서비스의 `$ignoreUnknownInstances`는 `false`로 두어 Rojo가 Workspace, Studio 제작 에셋 및 매핑하지 않은 스크립트를 삭제하지 않도록 했다. `.server.luau`/`.client.luau`는 현재 Script/LocalScript 인스턴스 형식을 유지한다.
+프로젝트 코드는 Rojo + Studio MCP + Git으로 관리한다. [default.project.json](default.project.json)은 기존 네 스크립트만 각각의 실제 서비스 경로에 연결한다. Rojo 7.6.0 소스에서 `$ignoreUnknownInstances=true`는 Rojo가 모르는 Studio 인스턴스를 남겨 두는 의미이고 `false`는 제거할 수 있는 설정이므로 DataModel과 관리 대상 서비스에 `true`를 명시했다. `.server.luau`/`.client.luau`는 현재 Script/LocalScript 인스턴스 형식을 유지한다. 소스 맵과 place build는 통과했지만 실제 live sync는 아직 검증 중이다.
 
-현재 저장소 루트의 `rokit.toml`은 Rojo 7.6.0과 Selene 0.30.1을 고정한다. 이 머신에서는 Rokit, Rojo, Selene, Luau LSP CLI가 아직 설치되지 않았고 Studio의 Rojo 플러그인도 확인되지 않았다. 실제 Rojo sync는 아직 연결하지 않았다. StyLua 2.6.0은 설치되어 있으며 현재 prototype의 `--check`를 통과했다.
+이 머신에는 Rokit 1.2.0, Rojo 7.6.0, Selene 0.30.1, Luau LSP 1.71.0, StyLua 2.6.0이 설치되어 있다. `rokit.toml`의 Rojo/Selene pin을 사용한다. 최초 설치가 필요한 머신은 [Rokit 공식 설치 절차](https://github.com/rojo-rbx/rokit#installation) 후 저장소 루트에서 다음을 실행한다.
 
-필요한 도구를 설치한 뒤 저장소 루트에서 `rokit install`을 실행한다. Studio에서는 `rojo plugin install`로 Rojo 플러그인을 설치한 후, 프로젝트 폴더에서 다음 명령을 사용한다.
+```powershell
+rokit trust rojo-rbx/rojo Kampfkarren/selene
+rokit install
+```
+
+프로젝트 폴더에서 sourcemap/build와 분석을 실행한다. Luau LSP Roblox 정의는 공식 Luau LSP 1.71.0 `globalTypes.d.luau` 파일을 사용한다.
 
 ```powershell
 Set-Location projects/side-scroll-mmorpg
 rojo sourcemap default.project.json --output sourcemap.json
-luau-lsp analyze --platform roblox --sourcemap sourcemap.json prototype
+$defs = Join-Path $env:USERPROFILE '.rokit\bin\luau-lsp-1.71.0\globalTypes.d.luau'
+luau-lsp analyze --platform roblox --sourcemap sourcemap.json --definitions "@roblox=$defs" prototype
 selene prototype
 stylua --check prototype
+rojo build default.project.json --output "$env:TEMP\side-scroll-mmorpg-smoke.rbxlx"
 rojo serve
 ```
 
-`rojo serve`는 127.0.0.1:34872에서 대기한다. Roblox Studio의 Rojo 플러그인에서 이 서버에 연결하고 나면 코드 변경은 로컬 파일 → Rojo → Studio로 반영한다. Rojo가 아직 연결되지 않은 동안에는 MCP에서 관리 대상 스크립트를 직접 편집하지 않는다. 설치 및 테스트 증거와 미완료 항목은 [기술 체크포인트](docs/TECH_AND_P0.md)에 기록했다.
+현재 Studio에 Rojo 플러그인 파일을 설치했으나 열린 Studio 프로세스의 플러그인 목록에는 나타나지 않아 재시작이 필요하다. 연결 전용 주소는 `127.0.0.1:34872`다. 코드 변경은 로컬 파일 → Rojo → Studio로 반영하며, 관리 대상 Script를 Studio MCP에서 따로 편집하지 않는다. 이 Windows 경로의 한글 폴더 때문에 LSP CLI는 `subst Z:` ASCII 드라이브 별칭으로 실행해야 했다. 설치/분석/동기화 상태는 [기술 체크포인트](docs/TECH_AND_P0.md)에 기록한다.
 
 ## 다음 안전한 단계
 
-Rokit/Rojo CLI와 Studio Rojo 플러그인을 설치해 위 소스 맵을 실제 Place1에 연결하고, Rojo 관리 대상 네 스크립트만 반영되는지 확인한다. 이어서 같은 MCP Play 경로를 한 번 더 실행한다. 모바일/2인 동기화, 저장된 place 재개, 전체 P0 수용 테스트는 아직 확인하지 않았다. 상세 문서의 수치는 튜닝 가설이다.
+같은 Studio place를 재시작해 Rojo 플러그인을 로드하고 서버에 연결한다. 연결 diff와 임시 파일 왕복 후 관리 대상 네 스크립트 및 비관리 Studio 객체 보존을 확인하고, 이전 MCP Play 경로를 로컬 변경 코드로 재실행한다. 모바일/2인 동기화, 저장된 place 재개, 전체 P0 수용 테스트는 아직 확인하지 않았다. 상세 문서의 수치는 튜닝 가설이다.

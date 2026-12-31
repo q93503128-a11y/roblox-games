@@ -7,8 +7,46 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local localPlayer = Players.LocalPlayer
-local remote = ReplicatedStorage:WaitForChild("PrototypeNet")
+local remote = ReplicatedStorage:WaitForChild("PrototypeNet") :: RemoteEvent
 local camera = workspace.CurrentCamera
+
+type PlatformData = { Id: string, Left: number, Right: number, Top: number }
+type LadderData = { Id: string, X: number, Low: number, High: number }
+type PlayerSnapshot = {
+	userId: number,
+	name: string,
+	x: number,
+	y: number,
+	hp: number,
+	maxHp: number,
+	facing: number,
+	action: string,
+	equipped: number,
+	hurt: boolean,
+	attacking: boolean,
+}
+type MonsterSnapshot = { x: number, y: number, hp: number, maxHp: number, flashUntil: number }
+type WorldPacket = {
+	version: string,
+	bounds: { Left: number, Right: number },
+	platforms: { PlatformData },
+	ladders: { LadderData },
+	anchors: { [string]: { X: number, Y: number } },
+	monster: { name: string, maxHp: number },
+}
+type Snapshot = { players: { PlayerSnapshot }, monster: MonsterSnapshot, serverTime: number }
+type PlatformVisual = { data: PlatformData, root: Frame }
+type LadderVisual = { data: LadderData, root: Frame, leftRail: Frame, rightRail: Frame, rungs: { Frame } }
+type BackgroundShape = {
+	gui: Frame,
+	worldX: number,
+	factor: number,
+	worldY: number,
+	worldWidth: number,
+	worldHeight: number,
+	color: Color3,
+}
+type Star = { gui: Frame, xRatio: number, yRatio: number }
 
 local palette = {
 	ink = Color3.fromRGB(20, 29, 48),
@@ -106,15 +144,12 @@ local function addPixel(parent: Instance, name: string, x: number, y: number, w:
 	return pixel
 end
 
-local worldData = nil
-local currentSnapshot = nil
-local previousSnapshot = nil
+local currentSnapshot: Snapshot? = nil
 local playerSprites: { [number]: any } = {}
-local platformVisuals = {}
-local ladderVisuals = {}
-local backgroundShapes = {}
+local platformVisuals: { PlatformVisual } = {}
+local ladderVisuals: { LadderVisual } = {}
+local backgroundShapes: { BackgroundShape } = {}
 local cameraX = -22
-local lastSnapshotAt = os.clock()
 local inputState = { left = false, right = false, up = false, down = false }
 local lastInputSent = ""
 local skillCooldownUntil = 0
@@ -143,7 +178,7 @@ for band, properties in ipairs({
 	end
 end
 
-local stars = {}
+local stars: { Star } = {}
 math.randomseed(localPlayer.UserId % 2147483647)
 for index = 1, 30 do
 	local star = makeFrame(worldLayer, "SkyGlint_" .. tostring(index), UDim2.fromOffset(2, 2), palette.cream, 0.42)
@@ -154,14 +189,14 @@ for index = 1, 30 do
 	})
 end
 
-local function makePlatformVisual(platform)
+local function makePlatformVisual(platform: PlatformData)
 	local root = Instance.new("Frame")
 	root.Name = platform.Id
 	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
 	root.Parent = worldLayer
 
-	local body = makeFrame(root, "Rock", UDim2.fromScale(1, 1), palette.stone)
+	makeFrame(root, "Rock", UDim2.fromScale(1, 1), palette.stone)
 	local top = makeFrame(root, "MossCap", UDim2.new(1, 0, 0, 5), palette.grass)
 	top.Position = UDim2.fromOffset(0, 0)
 	local glint = makeFrame(root, "LightEdge", UDim2.new(1, 0, 0, 2), palette.grassLight, 0.04)
@@ -180,7 +215,7 @@ local function makePlatformVisual(platform)
 	table.insert(platformVisuals, { data = platform, root = root })
 end
 
-local function makeLadderVisual(ladder)
+local function makeLadderVisual(ladder: LadderData)
 	local root = Instance.new("Frame")
 	root.Name = ladder.Id
 	root.BackgroundTransparency = 1
@@ -231,7 +266,7 @@ local function makePlayerSprite(userId: number, name: string)
 	local leftBoot = addPixel(root, "LeftBoot", 10, 60, 12, 6, Color3.fromRGB(35, 43, 59))
 	local rightBoot = addPixel(root, "RightBoot", 23, 60, 12, 6, Color3.fromRGB(35, 43, 59))
 	local torso = addPixel(root, "TorsoLayer", 9, 23, 27, 25, Color3.fromRGB(73, 133, 151))
-	local sash = addPixel(root, "WaistLayer", 8, 40, 29, 7, palette.gold)
+	addPixel(root, "WaistLayer", 8, 40, 29, 7, palette.gold)
 	local arm = addPixel(root, "ArmLayer", 31, 28, 7, 15, Color3.fromRGB(232, 194, 149))
 	local head = addPixel(root, "HeadLayer", 13, 5, 21, 20, Color3.fromRGB(237, 196, 152))
 	local hair = addPixel(root, "HairLayer", 11, 2, 25, 11, Color3.fromRGB(53, 45, 54))
@@ -299,14 +334,14 @@ local function makeMonster()
 	body.AnchorPoint = Vector2.new(0.5, 1)
 	body.Position = UDim2.new(0.5, 0, 1, -4)
 	addCorner(body, 14)
-	local underbelly = makeFrame(body, "Belly", UDim2.new(0.62, 0, 0.35, 0), Color3.fromRGB(190, 202, 133), 0.04)
+	local underbelly = makeFrame(body, "Belly", UDim2.fromScale(0.62, 0.35), Color3.fromRGB(190, 202, 133), 0.04)
 	underbelly.AnchorPoint = Vector2.new(0.5, 1)
 	underbelly.Position = UDim2.new(0.5, 0, 1, -2)
 	addCorner(underbelly, 8)
 	local eyeLeft = makeFrame(body, "EyeLeft", UDim2.fromOffset(4, 6), Color3.fromRGB(38, 49, 51))
-	eyeLeft.Position = UDim2.new(0.31, 0, 0.32, 0)
+	eyeLeft.Position = UDim2.fromScale(0.31, 0.32)
 	local eyeRight = makeFrame(body, "EyeRight", UDim2.fromOffset(4, 6), Color3.fromRGB(38, 49, 51))
-	eyeRight.Position = UDim2.new(0.61, 0, 0.32, 0)
+	eyeRight.Position = UDim2.fromScale(0.61, 0.32)
 	local leaf = makeFrame(root, "Leaf", UDim2.fromOffset(19, 8), palette.grassLight)
 	leaf.AnchorPoint = Vector2.new(0.5, 1)
 	leaf.Position = UDim2.new(0.5, 0, 0, 8)
@@ -322,7 +357,7 @@ end
 local monsterSprite = makeMonster()
 
 local hud = makeFrame(gui, "HudPlate", UDim2.fromOffset(266, 86), palette.ink, 0.12)
-hud.Position = UDim2.new(0, 18, 0, 18)
+hud.Position = UDim2.fromOffset(18, 18)
 addCorner(hud, 10)
 local hudStroke = Instance.new("UIStroke")
 hudStroke.Color = Color3.fromRGB(188, 164, 112)
@@ -347,11 +382,9 @@ addCorner(miniMap, 10)
 local miniTitle = makeLabel(miniMap, "Title", "FIELD MAP", UDim2.fromOffset(145, 17), palette.grassLight, 10)
 miniTitle.Position = UDim2.fromOffset(13, 7)
 miniTitle.Font = Enum.Font.GothamBold
-local miniTracks = {}
 for i = 1, 3 do
 	local track = makeFrame(miniMap, "Track_" .. tostring(i), UDim2.fromOffset(142, 3), Color3.fromRGB(99, 113, 112))
 	track.Position = UDim2.fromOffset(17, 28 + (i - 1) * 13)
-	table.insert(miniTracks, track)
 end
 local miniDot = makeFrame(miniMap, "PlayerMarker", UDim2.fromOffset(7, 7), palette.gold)
 addCorner(miniDot, 100)
@@ -474,7 +507,7 @@ local function showSlash(skillMove: boolean)
 	if not currentSnapshot then
 		return
 	end
-	local localState = nil
+	local localState: PlayerSnapshot? = nil
 	for _, state in ipairs(currentSnapshot.players) do
 		if state.userId == localPlayer.UserId then
 			localState = state
@@ -576,7 +609,7 @@ local keyInputs = {
 	[Enum.KeyCode.Down] = "down",
 }
 
-UserInputService.InputBegan:Connect(function(inputObject, processed)
+UserInputService.InputBegan:Connect(function(inputObject, _processed)
 	if inputObject.UserInputType ~= Enum.UserInputType.Keyboard then
 		return
 	end
@@ -637,21 +670,20 @@ local function hitFlash(userId: number)
 	tween:Play()
 end
 
-remote.OnClientEvent:Connect(function(message: string, payload)
+remote.OnClientEvent:Connect(function(message: string, payload: any)
 	if message == "Init" then
-		worldData = payload
-		for _, platform in ipairs(worldData.platforms) do
+		local initialWorld = payload :: WorldPacket
+		for _, platform in ipairs(initialWorld.platforms) do
 			makePlatformVisual(platform)
 		end
-		for _, ladder in ipairs(worldData.ladders) do
+		for _, ladder in ipairs(initialWorld.ladders) do
 			makeLadderVisual(ladder)
 		end
 	elseif message == "Snapshot" then
-		previousSnapshot = currentSnapshot
-		currentSnapshot = payload
-		lastSnapshotAt = os.clock()
+		local snapshot = payload :: Snapshot
+		currentSnapshot = snapshot
 		local present = {}
-		for _, state in ipairs(payload.players) do
+		for _, state in ipairs(snapshot.players) do
 			present[state.userId] = true
 			if not playerSprites[state.userId] then
 				playerSprites[state.userId] = makePlayerSprite(state.userId, state.name)
@@ -673,8 +705,6 @@ remote.OnClientEvent:Connect(function(message: string, payload)
 				showPopup("-" .. tostring(payload.damage), payload.x, payload.y + 2.0, palette.hp)
 			end
 		end
-	elseif message == "Miss" then
-		-- The swing still plays locally; no damage number appears for an out-of-range hit.
 	end
 end)
 
@@ -728,7 +758,14 @@ local function updateWorldVisuals(scale: number, viewport: Vector2)
 	end
 end
 
-local function updateSprite(sprite, state, screenX: number, screenY: number, scale: number, now: number)
+local function updateSprite(
+	sprite: any,
+	state: PlayerSnapshot,
+	screenX: number,
+	screenY: number,
+	scale: number,
+	now: number
+)
 	local motionScale = math.clamp(scale / 31, 0.72, 1.22)
 	sprite.scale.Scale = motionScale
 	local bob = 0
@@ -764,7 +801,7 @@ local function updateSprite(sprite, state, screenX: number, screenY: number, sca
 	sprite.trim.Rotation = sprite.swordBlade.Rotation
 end
 
-local function updateMonster(snapshot, scale: number, viewport: Vector2)
+local function updateMonster(snapshot: Snapshot, scale: number, viewport: Vector2)
 	if not snapshot or not snapshot.monster then
 		monsterSprite.root.Visible = false
 		return
@@ -775,16 +812,16 @@ local function updateMonster(snapshot, scale: number, viewport: Vector2)
 		UDim2.fromOffset(projectX(mob.x, scale, viewport.X), projectY(mob.y, scale, viewport.Y))
 	monsterSprite.root.Size = UDim2.fromOffset(52, 40)
 	monsterSprite.scale.Scale = math.clamp(scale / 31, 0.72, 1.22)
-	monsterSprite.hpFill.Size = UDim2.new(math.clamp(mob.hp / math.max(1, mob.maxHp), 0, 1), 0, 1, 0)
+	monsterSprite.hpFill.Size = UDim2.fromScale(math.clamp(mob.hp / math.max(1, mob.maxHp), 0, 1), 1)
 	monsterSprite.body.BackgroundColor3 = if mob.flashUntil > workspace:GetServerTimeNow()
 		then palette.cream
 		else Color3.fromRGB(130, 174, 111)
 end
 
-local function updateHud(localState, snapshot, now: number)
+local function updateHud(localState: PlayerSnapshot?, snapshot: Snapshot, now: number)
 	if localState then
 		hpText.Text = string.format("HP  %d / %d", localState.hp, localState.maxHp)
-		hpFill.Size = UDim2.new(math.clamp(localState.hp / math.max(1, localState.maxHp), 0, 1), 0, 1, 0)
+		hpFill.Size = UDim2.fromScale(math.clamp(localState.hp / math.max(1, localState.maxHp), 0, 1), 1)
 		hpFill.BackgroundColor3 = if localState.hp <= 30 then palette.hp else palette.green
 	end
 	local remaining = math.max(0, skillCooldownUntil - now)
@@ -806,7 +843,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local viewport = camera.ViewportSize
 	local scale = math.clamp(viewport.Y / 20, 18, 40)
 	local now = os.clock()
-	local localState = nil
+	local localState: PlayerSnapshot? = nil
 	for _, state in ipairs(currentSnapshot.players) do
 		if state.userId == localPlayer.UserId then
 			localState = state

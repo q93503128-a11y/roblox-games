@@ -38,19 +38,23 @@ A: 3D 충돌체와 물리, 측면 카메라, 2D sprite 표시를 결합한다. B
 ## 6. Toolchain
 Godbase ACTION_RPG_OPEN_WORLD recipe를 가까운 장르 출발점으로 적용(2D MMORPG 전용 recipe는 현재 확인된 matrix에 없음). 최초 체크포인트는 Studio MCP에 소스를 직접 주입했지만, 2026-12-31 후속 작업에서 코드 정본은 Git 파일로 두고 Studio MCP는 inspect/playtest에 사용하는 Rojo + Studio MCP + Git workflow를 선택했다. Studio Script Sync는 Studio 중심 편집과 양방향 코드 동기화에 적합하고, Rojo는 project tree를 코드 파일과 함께 재현하고 sourcemap/build/serve CLI를 제공한다. 이번 요청에서 파일시스템 코드 정본과 재현 가능한 CLI 사용을 요구했으므로 Rojo를 선택했으며, 실제로 소유하는 트리는 네 코드 인스턴스로 한정했다. 프로젝트별 소스 경로는 `../default.project.json`에 정의했다. 기존 Workspace 및 Studio 제작 에셋은 Rojo 소유 범위에서 제외한다.
 
-저장소 루트 `rokit.toml`은 Rojo 7.6.0과 Selene 0.30.1을 이미 고정한다. 현재 머신에서는 Rokit/Rojo/Selene/Luau LSP CLI 및 Studio Rojo 플러그인을 찾지 못했다. 따라서 파일 mapping과 설정은 작성했지만 실제 Rojo serve/connect/sync 검증은 미완료다. StyLua 2.6.0은 사용 가능하며 현재 프로토타입 `--check`가 통과했다. 프로젝트별 Selene 설정은 Roblox standard library를 선택하고, Luau LSP 설정은 Rojo source map과 Roblox platform을 사용한다. 정적 분석 CLI는 도구 미설치로 아직 실행할 수 없다.
+저장소 루트 `rokit.toml`은 Rojo 7.6.0과 Selene 0.30.1을 고정한다. 2026-12-31 현재 Rokit 1.2.0, Rojo 7.6.0, Selene 0.30.1, Luau LSP 1.71.0, StyLua 2.6.0이 실행된다. Rokit/Rojo/Selene/Luau LSP는 사용자 `.rokit\bin`에 있고 사용자 PATH에 추가되어 있다. 이 세션은 설치 후 PATH를 다시 읽지 않아 명령 실행 전 PATH를 프로세스에 추가했다. Luau LSP의 Roblox `globalTypes.d.luau`는 1.71.0 공식 repository tag에서 가져오고 Git blob SHA `a7d51cf0d830e849a0ec3f7c09a48e69cd39e52d`로 확인했다. Selene Roblox standard library도 `selene update-roblox-std`로 생성했다.
+
+동기화 보호 설정은 Rojo 7.6.0 [실제 project.rs 소스](https://github.com/rojo-rbx/rojo/blob/v7.6.0/src/project.rs)를 따른다. `$ignoreUnknownInstances=true`면 Rojo가 모르는 Studio 인스턴스를 남겨 두고, `false`면 제거할 수 있다. 그래서 DataModel root 및 ReplicatedStorage, ServerScriptService, StarterPlayer, StarterPlayerScripts에 `true`를 명시했다. Studio 자산 보존을 확인하기 전에는 live sync를 시작하지 않는다.
 
 재현 명령은 프로젝트 폴더에서 실행한다.
 
 ```powershell
 rojo sourcemap default.project.json --output sourcemap.json
-luau-lsp analyze --platform roblox --sourcemap sourcemap.json prototype
+$defs = Join-Path $env:USERPROFILE '.rokit\bin\luau-lsp-1.71.0\globalTypes.d.luau'
+luau-lsp analyze --platform roblox --sourcemap sourcemap.json --definitions "@roblox=$defs" prototype
 selene prototype
 stylua --check prototype
+rojo build default.project.json --output "$env:TEMP\side-scroll-mmorpg-smoke.rbxlx"
 rojo serve
 ```
 
-Studio에서 `rojo plugin install`로 Rojo 7 플러그인을 설치한 뒤, `rojo serve`가 출력하는 127.0.0.1:34872 주소로 연결한다. MCP로 확인한 현재 Plugin 목록에는 Rojo가 없었다. `.gitignore`는 생성되는 `sourcemap.json`만 제외한다.
+이 Windows 저장 경로의 한글 폴더에서 Luau LSP 1.71.0 CLI는 CWD를 잘못 읽었다. 임시 `subst Z:` ASCII 드라이브 별칭 아래에서 위 analyze 명령을 실행하면 해결된다. 분석 후 `subst Z: /D`로 별칭을 제거한다. `rojo plugin install`은 `%LOCALAPPDATA%\Roblox\Plugins\RojoManagedPlugin.rbxm`에 설치한다. 열린 Studio 프로세스는 새 플러그인을 아직 로드하지 않았으므로 Studio 재시작이 필요하다. 실제 Connect/sync는 아직 확인하지 않았다. `.gitignore`는 생성되는 `sourcemap.json`만 제외한다.
 
 상세 P0 공간/보상은 WORLD_AND_CONTENT.md 및 COMBAT_AND_JOBS.md, 단계별 검증은 BALANCE_AND_GATES.md 참조.
 
@@ -75,7 +79,7 @@ Studio에서 `rojo plugin install`로 Rojo 7 플러그인을 설치한 뒤, `roj
 - Server 진단은 다시 `CharacterAutoLoads=true; players=0; PrototypeNet=false; PrototypeAnchors=false`였다. `start_stop_play(is_start=false)`는 한 번 호출했으며 `Start play hasn't finished yet`를 반환했다. 이 상태에서는 새 Play 시작, Client·캡처·입력 순서를 기준선 실험으로 재현하지 않았다.
 - 이 후속 점검에서 게임 코드는 수정하지 않았다. 기준선 실험을 재개하려면 `list_roblox_studios`가 별도의 새 Studio 세션을 `Edit` 상태의 빈 DataModel로 반환해야 한다.
 
-## 10. 2026-12-31 workflow follow-up
+## 10. 2026-12-31 workflow follow-up (before toolchain install)
 
 ### Studio source-of-truth 확인
 - `list_roblox_studios`는 `c5acfa1b-18da-4b91-bc80-434328532cea` / `Place1` 하나를 반환했다. 최초 상태는 Edit이며 `persistedToCloud=false`였다. Place ID나 저장 경로가 없는 점은 이번 local test를 막지 않았다.
@@ -92,7 +96,24 @@ Studio에서 `rojo plugin install`로 Rojo 7 플러그인을 설치한 뒤, `roj
 - 기존 `CharacterAutoLoads=false`/수동 캐릭터 미생성 조건은 이번 정상 Play에서 유지됐다. 과거 `Start play hasn't finished yet` 및 Client target 오류는 현재 실행에서 재현되지 않았다. 과거 증상의 근본 원인을 확정한 것은 아니다.
 
 ### 도구 설치 및 정적 검증 한계
-- 현재 저장소 루트 `rokit.toml`은 `rojo-rbx/rojo@7.6.0`과 `Kampfkarren/selene@0.30.1`을 pin한다. 이 머신에서 `rokit`, `rojo`, `selene`, `luau`, `luau-analyze`, `luau-lsp` 실행 파일을 찾지 못했다. Studio Plugin action 목록에서도 Rojo 플러그인을 찾지 못했다. 현재 Codex 연결의 Studio MCP는 작동했으므로 MCP 설정을 변경하지 않았다.
-- StyLua 2.6.0이 설치되어 있고 `stylua --check projects/side-scroll-mmorpg/prototype`가 통과했다. Studio Play에서 각 관리 Script가 실행되어 구문 및 startup 경로는 실제로 컴파일/실행됐다. Selene, Luau LSP CLI, Rojo sourcemap/build는 도구 부재로 실행하지 못했다. Studio Script Analysis pane도 이번 절차에서는 실행/검토하지 않았다.
-- 따라서 `default.project.json`, `.vscode/settings.json`, `selene.toml`은 작성된 설정이지 실제 Rojo 동기화 성공의 증거가 아니다. Rojo plugin 설치 및 serve/connect 확인이 다음 단계다. Plugin 설치 후 `default.project.json`에 지정한 네 스크립트만 반영됐는지 다시 tree/source 비교한다.
+- 이 초기 체크포인트에서는 `rokit`, `rojo`, `selene`, `luau`, `luau-analyze`, `luau-lsp` 실행 파일을 찾지 못했고 Studio Plugin action 목록에도 Rojo가 없었다. 아래 Section 11에서 설치 후 상태를 기록한다. 현재 Codex 연결의 Studio MCP는 작동했으므로 MCP 설정을 변경하지 않았다.
+- 이 초기 체크포인트에서 StyLua 2.6.0은 통과했으나 Selene, Luau LSP CLI, Rojo sourcemap/build는 도구 부재로 실행하지 못했다. Studio Script Analysis pane도 이 단계에서는 실행/검토하지 않았다. Section 11은 설치 후 정적 분석 상태를 기록한다.
+- 당시 `default.project.json`, `.vscode/settings.json`, `selene.toml`은 실제 Rojo 동기화 성공의 증거가 아니었다. Section 11에도 live sync 성공으로 기록하지 않는다.
 - 게임 코드는 이번 workflow 후속에서 바꾸지 않았다. 미검증: 모바일 조작/레이아웃, 2인 표현 및 네트워크, 저장된 place 재개, full P0 route, 메모리/성능 예산. `INTERNAL_PROTOTYPE`/`BOOT_VERIFIED` 범위를 넘는 완료 주장은 하지 않는다.
+
+## 11. Rojo toolchain and current sync attempt (2026-12-31)
+
+### Rojo preservation semantics
+- Before any live sync, `default.project.json` was corrected. The pinned Rojo 7.6.0 source explicitly says `$ignoreUnknownInstances=true` leaves Studio instances unknown to the project alone, while `false` destroys unknown instances. The DataModel root and each mapped service now use `true`. Source: [Rojo 7.6.0 project.rs](https://github.com/rojo-rbx/rojo/blob/v7.6.0/src/project.rs). This keeps unmapped Studio content outside the Rojo ownership set; it does not by itself prove a live sync has preserved the current place.
+
+### Installed tools and local checks
+- Official Rokit Windows installer and `rokit self-install` installed Rokit 1.2.0 to `%USERPROFILE%\.rokit\bin`; the user PATH includes that directory. `rokit install` used the repository pins and installed Rojo 7.6.0 and Selene 0.30.1. `rojo plugin install` completed and wrote `%LOCALAPPDATA%\Roblox\Plugins\RojoManagedPlugin.rbxm` (451,582 bytes). Existing StyLua 2.6.0 was reused. Luau LSP CLI 1.71.0 was downloaded from its official release, its archive SHA-256 was checked against release metadata, and its Roblox globals file was checked against the official tag Git blob.
+- Passed: `rojo sourcemap default.project.json`, `rojo build default.project.json` (45,014-byte temporary `.rbxlx`), `selene prototype` (0 errors, 0 warnings, 0 parse errors), `stylua --check prototype`, `luau-lsp analyze --platform roblox --sourcemap sourcemap.json --definitions "@roblox=<verified globalTypes.d.luau>" prototype` (exit 0, 0 diagnostics), and `git diff --check`. The sourcemap contains exactly the four expected instances: `PrototypeWorldConfig` ModuleScript, `PrototypeWorldSimulation` ModuleScript, `SideScrollPrototypeServer` Script, and `SideScrollPrototypeClient` LocalScript. These are local build/static results, not Studio runtime verification.
+- Luau LSP 1.71.0 misread this Korean workspace path as its CWD, so its CLI check used a temporary ASCII `subst Z:` drive alias and removed it after analysis. Selene Roblox definitions were generated by `selene update-roblox-std`.
+- Static analysis found type/flow diagnostics in existing client/server code. The local source was minimally tightened with payload/snapshot/visual types, explicit `RemoteEvent`/module types, and fresh typed locals after replacing old instances. No gameplay feature was added. Client and server local sources now differ from the Studio versions recorded in Section 10, so a new Play result is required after sync.
+
+### Studio plugin and synchronization status
+- The same Studio ID recorded in Section 10 was listed before installation as the prototype place in Edit; its four managed paths matched the then-current local files. Workspace inventory included `Baseplate`, `Camera`, `SpawnLocation`, and `Terrain`. No Rojo sync was performed before fixing `$ignoreUnknownInstances`.
+- The Rojo plugin was installed and `rojo serve` started at `127.0.0.1:34872`. The already-open Studio process did not expose the new plugin in its MCP plugin action/GUI listings, which is why reconnect was not attempted against that process. A Studio restart and Rojo plugin Connect remain necessary.
+- The subsequent `mcp__Roblox_Studio__list_roblox_studios` call returned `Transport closed`. Because Studio MCP became unreachable, no post-install DataModel inspection, Rojo Connect, sync diff, temporary file round trip, unmanaged-object preservation check, or regression Playtest was possible. No changes were written to Studio in this attempt. This is a confirmed transport symptom; its root cause is not established.
+- The previous successful Play route in Section 10 remains evidence only for the earlier Studio source. After Studio is available and the plugin connects, compare the same four paths, perform a temporary local-source edit and revert through Rojo, verify Workspace/other unmanaged objects remain, then repeat the existing spawn/movement/jump/platform/ladder/camera/monster/attack/HUD/clean-boot route. Do not infer those checks from build or lint success.

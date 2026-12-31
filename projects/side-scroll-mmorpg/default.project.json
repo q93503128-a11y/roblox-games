@@ -5,10 +5,10 @@
 	"emitLegacyScripts": true,
 	"tree": {
 		"$className": "DataModel",
-		"$ignoreUnknownInstances": false,
+		"$ignoreUnknownInstances": true,
 		"ReplicatedStorage": {
 			"$className": "ReplicatedStorage",
-			"$ignoreUnknownInstances": false,
+			"$ignoreUnknownInstances": true,
 			"PrototypeWorldConfig": {
 				"$path": "prototype/WorldConfig.luau"
 			},
@@ -18,17 +18,17 @@
 		},
 		"ServerScriptService": {
 			"$className": "ServerScriptService",
-			"$ignoreUnknownInstances": false,
+			"$ignoreUnknownInstances": true,
 			"SideScrollPrototypeServer": {
 				"$path": "prototype/PrototypeServer.server.luau"
 			}
 		},
 		"StarterPlayer": {
 			"$className": "StarterPlayer",
-			"$ignoreUnknownInstances": false,
+			"$ignoreUnknownInstances": true,
 			"StarterPlayerScripts": {
 				"$className": "StarterPlayerScripts",
-				"$ignoreUnknownInstances": false,
+				"$ignoreUnknownInstances": true,
 				"SideScrollPrototypeClient": {
 					"$path": "prototype/PrototypeClient.client.luau"
 				}

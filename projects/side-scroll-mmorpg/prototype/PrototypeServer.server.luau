@@ -4,23 +4,25 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Config = require(ReplicatedStorage:WaitForChild("PrototypeWorldConfig"))
-local Simulation = require(ReplicatedStorage:WaitForChild("PrototypeWorldSimulation"))
+local Config =
+	require(ReplicatedStorage:WaitForChild("PrototypeWorldConfig")) :: typeof(require(ReplicatedStorage.PrototypeWorldConfig))
+local Simulation =
+	require(ReplicatedStorage:WaitForChild("PrototypeWorldSimulation")) :: typeof(require(ReplicatedStorage.PrototypeWorldSimulation))
 Players.CharacterAutoLoads = false
 
-local remote = ReplicatedStorage:FindFirstChild("PrototypeNet")
-if remote then
-	remote:Destroy()
+local existingRemote = ReplicatedStorage:FindFirstChild("PrototypeNet")
+if existingRemote then
+	existingRemote:Destroy()
 end
-remote = Instance.new("RemoteEvent")
+local remote = Instance.new("RemoteEvent")
 remote.Name = "PrototypeNet"
 remote.Parent = ReplicatedStorage
 
-local anchorsFolder = workspace:FindFirstChild("PrototypeAnchors")
-if anchorsFolder then
-	anchorsFolder:Destroy()
+local existingAnchorsFolder = workspace:FindFirstChild("PrototypeAnchors")
+if existingAnchorsFolder then
+	existingAnchorsFolder:Destroy()
 end
-anchorsFolder = Instance.new("Folder")
+local anchorsFolder = Instance.new("Folder")
 anchorsFolder.Name = "PrototypeAnchors"
 anchorsFolder.Parent = workspace
 
