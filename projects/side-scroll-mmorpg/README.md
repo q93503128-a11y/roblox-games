@@ -45,11 +45,11 @@ luau-lsp analyze --platform roblox --sourcemap sourcemap.json --definitions "@ro
 selene prototype
 stylua --check prototype
 rojo build default.project.json --output "$env:TEMP\side-scroll-mmorpg-smoke.rbxlx"
-rojo serve
+rojo serve --port 34873
 ```
 
-현재 Studio에 Rojo 플러그인 파일을 설치했으나 열린 Studio 프로세스의 플러그인 목록에는 나타나지 않아 재시작이 필요하다. 연결 전용 주소는 `127.0.0.1:34872`다. 코드 변경은 로컬 파일 → Rojo → Studio로 반영하며, 관리 대상 Script를 Studio MCP에서 따로 편집하지 않는다. 이 Windows 경로의 한글 폴더 때문에 LSP CLI는 `subst Z:` ASCII 드라이브 별칭으로 실행해야 했다. 설치/분석/동기화 상태는 [기술 체크포인트](docs/TECH_AND_P0.md)에 기록한다.
+실제 서버는 포트 충돌을 피하려고 `34873`에서 실행한다. Studio 플러그인 주소는 `localhost:34873`이다. 사용자는 Rojo 7.6.0 프로젝트 서버 응답 및 플러그인 연결을 확인했다. 현재 assistant의 Studio MCP는 `Transport closed`로 응답하지 않아 DataModel diff, 파일 왕복, 실제 Play 회귀는 아직 독립 검증하지 못했다. 코드 변경은 로컬 파일 → Rojo → Studio로 반영하며, 관리 대상 Script를 Studio MCP에서 따로 편집하지 않는다. 이 Windows 경로의 한글 폴더 때문에 LSP CLI는 `subst Z:` ASCII 드라이브 별칭으로 실행해야 했다. 설치/분석/동기화 상태는 [기술 체크포인트](docs/TECH_AND_P0.md)에 기록한다.
 
 ## 다음 안전한 단계
 
-같은 Studio place를 재시작해 Rojo 플러그인을 로드하고 서버에 연결한다. 연결 diff와 임시 파일 왕복 후 관리 대상 네 스크립트 및 비관리 Studio 객체 보존을 확인하고, 이전 MCP Play 경로를 로컬 변경 코드로 재실행한다. 모바일/2인 동기화, 저장된 place 재개, 전체 P0 수용 테스트는 아직 확인하지 않았다. 상세 문서의 수치는 튜닝 가설이다.
+Studio MCP transport 복구 후 34873 연결의 DataModel diff와 임시 파일 왕복을 확인하고, 관리 대상 네 스크립트 및 비관리 Studio 객체 보존을 점검한다. 이어서 이전 MCP Play 경로를 로컬 변경 코드로 재실행한다. 모바일/2인 동기화, 저장된 place 재개, 전체 P0 수용 테스트는 아직 확인하지 않았다. 상세 문서의 수치는 튜닝 가설이다.

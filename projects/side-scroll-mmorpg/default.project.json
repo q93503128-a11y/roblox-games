@@ -1,7 +1,7 @@
 {
 	"name": "SideScrollMMORPGPrototype",
 	"serveAddress": "127.0.0.1",
-	"servePort": 34872,
+	"servePort": 34873,
 	"emitLegacyScripts": true,
 	"tree": {
 		"$className": "DataModel",

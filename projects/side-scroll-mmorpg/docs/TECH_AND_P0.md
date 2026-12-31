@@ -51,10 +51,10 @@ luau-lsp analyze --platform roblox --sourcemap sourcemap.json --definitions "@ro
 selene prototype
 stylua --check prototype
 rojo build default.project.json --output "$env:TEMP\side-scroll-mmorpg-smoke.rbxlx"
-rojo serve
+rojo serve --port 34873
 ```
 
-이 Windows 저장 경로의 한글 폴더에서 Luau LSP 1.71.0 CLI는 CWD를 잘못 읽었다. 임시 `subst Z:` ASCII 드라이브 별칭 아래에서 위 analyze 명령을 실행하면 해결된다. 분석 후 `subst Z: /D`로 별칭을 제거한다. `rojo plugin install`은 `%LOCALAPPDATA%\Roblox\Plugins\RojoManagedPlugin.rbxm`에 설치한다. 열린 Studio 프로세스는 새 플러그인을 아직 로드하지 않았으므로 Studio 재시작이 필요하다. 실제 Connect/sync는 아직 확인하지 않았다. `.gitignore`는 생성되는 `sourcemap.json`만 제외한다.
+이 Windows 저장 경로의 한글 폴더에서 Luau LSP 1.71.0 CLI는 CWD를 잘못 읽었다. 임시 `subst Z:` ASCII 드라이브 별칭 아래에서 위 analyze 명령을 실행하면 해결된다. 분석 후 `subst Z: /D`로 별칭을 제거한다. `rojo plugin install`은 `%LOCALAPPDATA%\Roblox\Plugins\RojoManagedPlugin.rbxm`에 설치한다. 연결 주소/포트와 현재 MCP 검증 가능 범위는 Section 12에 기록한다. `.gitignore`는 생성되는 `sourcemap.json`만 제외한다.
 
 상세 P0 공간/보상은 WORLD_AND_CONTENT.md 및 COMBAT_AND_JOBS.md, 단계별 검증은 BALANCE_AND_GATES.md 참조.
 
@@ -101,7 +101,7 @@ rojo serve
 - 당시 `default.project.json`, `.vscode/settings.json`, `selene.toml`은 실제 Rojo 동기화 성공의 증거가 아니었다. Section 11에도 live sync 성공으로 기록하지 않는다.
 - 게임 코드는 이번 workflow 후속에서 바꾸지 않았다. 미검증: 모바일 조작/레이아웃, 2인 표현 및 네트워크, 저장된 place 재개, full P0 route, 메모리/성능 예산. `INTERNAL_PROTOTYPE`/`BOOT_VERIFIED` 범위를 넘는 완료 주장은 하지 않는다.
 
-## 11. Rojo toolchain and current sync attempt (2026-12-31)
+## 11. Rojo toolchain and initial sync attempt (2026-12-31; superseded by Section 12)
 
 ### Rojo preservation semantics
 - Before any live sync, `default.project.json` was corrected. The pinned Rojo 7.6.0 source explicitly says `$ignoreUnknownInstances=true` leaves Studio instances unknown to the project alone, while `false` destroys unknown instances. The DataModel root and each mapped service now use `true`. Source: [Rojo 7.6.0 project.rs](https://github.com/rojo-rbx/rojo/blob/v7.6.0/src/project.rs). This keeps unmapped Studio content outside the Rojo ownership set; it does not by itself prove a live sync has preserved the current place.
@@ -114,6 +114,13 @@ rojo serve
 
 ### Studio plugin and synchronization status
 - The same Studio ID recorded in Section 10 was listed before installation as the prototype place in Edit; its four managed paths matched the then-current local files. Workspace inventory included `Baseplate`, `Camera`, `SpawnLocation`, and `Terrain`. No Rojo sync was performed before fixing `$ignoreUnknownInstances`.
-- The Rojo plugin was installed and `rojo serve` started at `127.0.0.1:34872`. The already-open Studio process did not expose the new plugin in its MCP plugin action/GUI listings, which is why reconnect was not attempted against that process. A Studio restart and Rojo plugin Connect remain necessary.
+- The Rojo plugin was installed and `rojo serve` initially started at `127.0.0.1:34872`. The already-open Studio process did not expose the new plugin in its MCP plugin action/GUI listings. Section 12 records the later user-reported connection on port 34873.
 - The subsequent `mcp__Roblox_Studio__list_roblox_studios` call returned `Transport closed`. Because Studio MCP became unreachable, no post-install DataModel inspection, Rojo Connect, sync diff, temporary file round trip, unmanaged-object preservation check, or regression Playtest was possible. No changes were written to Studio in this attempt. This is a confirmed transport symptom; its root cause is not established.
 - The previous successful Play route in Section 10 remains evidence only for the earlier Studio source. After Studio is available and the plugin connects, compare the same four paths, perform a temporary local-source edit and revert through Rojo, verify Workspace/other unmanaged objects remain, then repeat the existing spawn/movement/jump/platform/ladder/camera/monster/attack/HUD/clean-boot route. Do not infer those checks from build or lint success.
+
+## 12. Rojo port 34873 follow-up (2026-12-31)
+
+- The user reported that port 34872 conflicted, then launched `rojo serve --port 34873` from PowerShell. The user confirmed an HTTP response identifying Rojo 7.6.0 and project `SideScrollMMORPGPrototype`, and confirmed the Studio Rojo plugin connected at `localhost:34873`. This is user-observed evidence; the assistant did not independently receive that HTTP response.
+- `default.project.json` now sets `servePort` to `34873`; its bind address remains `127.0.0.1`. Project documentation uses `rojo serve --port 34873` and gives Studio the `localhost:34873` address. No server was started or stopped in response to this follow-up.
+- The earlier assistant-launched 34872 command session was left untouched. It is separate from the user-reported 34873 server; no further server should be started for this project while the connected instance is in use.
+- The follow-up `mcp__Roblox_Studio__list_roblox_studios` call again returned `Transport closed`. The connected Studio DataModel could not be inspected through MCP, so source equality, the sync diff, temporary local edit/revert, unmanaged-object preservation, and the gameplay regression route remain unverified. A Studio plugin connection does not establish those checks by itself.
