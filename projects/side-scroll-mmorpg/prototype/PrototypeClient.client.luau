@@ -160,9 +160,6 @@ local function makePlatformVisual(platform)
 	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
 	root.Parent = worldLayer
-	local scaleObject = Instance.new("UIScale")
-	scaleObject.Name = "SpriteScale"
-	scaleObject.Parent = root
 
 	local body = makeFrame(root, "Rock", UDim2.fromScale(1, 1), palette.stone)
 	local top = makeFrame(root, "MossCap", UDim2.new(1, 0, 0, 5), palette.grass)
@@ -295,6 +292,9 @@ local function makeMonster()
 	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
 	root.Parent = worldLayer
+	local scaleObject = Instance.new("UIScale")
+	scaleObject.Name = "SpriteScale"
+	scaleObject.Parent = root
 	local body = makeFrame(root, "Body", UDim2.fromOffset(48, 30), Color3.fromRGB(130, 174, 111))
 	body.AnchorPoint = Vector2.new(0.5, 1)
 	body.Position = UDim2.new(0.5, 0, 1, -4)
