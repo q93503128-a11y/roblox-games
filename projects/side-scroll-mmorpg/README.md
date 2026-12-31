@@ -1,6 +1,6 @@
 # Side-scroll MMORPG (working title)
 
-상태: DESIGN / 프리프로덕션. 2026-12-31.
+상태: P0 기술 프로토타입 소스 작성 / 실제 클라이언트 플레이 검증 미완료. 2026-12-31.
 프로젝트명은 임시 식별자이며 출시명은 미정.
 
 ## 방향
@@ -22,7 +22,7 @@
 - Roblox 공용 규칙: ../../knowledge/GODBASE_MANIFEST.json 및 AGENT_PROTOCOL.md
 - 공용 개발 규칙: q93503128-a11y/dev-playbook
 
-아직 Studio 프로젝트, 구현 코드, 동기화 도구 선택, 출시명, 원본 시안 이미지 저장은 완료되지 않았다. 구현 및 Studio 검증 이력 없음. 현재 작업은 기획만 해당한다.
+`prototype/`에 2D 좌표 시뮬레이션과 GUI 표현 source가 있다. Studio MCP에서 사용자가 준비한 빈 `Place1`에 주입했지만, Play 시작/종료 호출이 완료되지 않고 Client DataModel이 MCP에서 응답하지 않아 실제 스폰·화면·입력·카메라를 확인하지 못했다. server 이동 모듈의 독립 경로 검증 결과 및 MCP 증상은 [기술 체크포인트](docs/TECH_AND_P0.md)에 기록했다. Studio place 파일 저장, Script Sync/Rojo 설정, 출시명, 원본 시안 이미지 저장은 아직 완료하지 않았다.
 
 ## 다음 안전한 단계
-D0–D4 상세 기획 초안 기록 완료. T0/T1에서 실제 Roblox 레퍼런스 조사와 2D 구현/에셋 파이프라인 검증을 진행한다. Studio 연결 전에는 실제 실행 및 제작 완료로 표시하지 않는다. 상세 문서의 수치는 튜닝 가설이다.
+Studio MCP Play lifecycle과 Client DataModel 접근을 복구한 뒤, 동일한 Place1에서 정상 스폰, 2D 표시, 좌우 이동, 점프/착지, 발판 충돌, 측면 카메라만 재검증한다. 그 전에는 실제 플레이 성공으로 표시하지 않는다. 상세 문서의 수치는 튜닝 가설이다.
