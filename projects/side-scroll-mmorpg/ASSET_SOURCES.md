@@ -7,9 +7,9 @@ All production PNGs listed here are original assets generated for this project w
 | `ForestCourier_StateAtlas_2x2.png` | Initial Open Cloud upload check; retained for comparison | `126755187299166` | Active, moderation reviewing; not used by the renderer |
 | `ForestCourier_StyleMaster_2x1.png` | Flat-shaded neutral master, right and left facing | `111594836045093` | Active, published; moderation reviewing |
 | `Leafback_StyleMaster_2x1.png` | Hostile leaf-armored enemy master, right and left facing | `136271398232445` | Active, published; moderation reviewing |
-| `ForestCourier_DirectionalAtlas_4x2.png` | Earlier idle, run, attack and hit sheet; retained, not currently rendered | `115252094729058` | Active, approved, published |
+| `ForestCourier_DirectionalAtlas_4x2.png` | Gameplay idle, run, attack and hit frames; rendered for player actions | `115252094729058` | Active, approved, published |
 | `ForestCourier_TraversalAtlas_2x2.png` | Earlier jump, fall and ladder poses; retained, not currently rendered | `130308330109600` | Active, approved, published |
-| `Leafback_StateAtlas_3x2.png` | Earlier monster state sheet; retained, not currently rendered | `113466496880798` | Active, approved, published |
+| `Leafback_StateAtlas_3x2.png` | Gameplay idle, move, attack, hit and death frames for field enemies and the first boss | `113466496880798` | Active, approved, published |
 | `ForestCourier_WeaponAtlas_2x2.png` | Starter and crystal sword overlays, both directions | `122307006309017` | Active, approved, published |
 | `Solbaram_FarBackground.png` | Far parallax sky, mountains and floating castle | `113099392481980` | Active, approved, published |
 | `Solbaram_Midground.png` | Mid parallax islands and waterfalls | `79361414297135` | Active, approved, published |

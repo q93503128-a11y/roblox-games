@@ -1,8 +1,16 @@
 -- Deterministic XY movement and one-way platform rules shared by runtime and server checks.
 local Simulation = {}
 
-function Simulation.platformAt(config, x, y)
-	for _, platform in ipairs(config.Platforms) do
+local function regionConfig(config, regionName)
+	if config.Regions and regionName and config.Regions[regionName] then
+		return config.Regions[regionName]
+	end
+	return config
+end
+
+function Simulation.platformAt(config, x, y, regionName)
+	local region = regionConfig(config, regionName)
+	for _, platform in ipairs(region.Platforms) do
 		if
 			math.abs(platform.Top - y) < 0.2
 			and x + config.Movement.BodyHalfWidth >= platform.Left
@@ -14,8 +22,9 @@ function Simulation.platformAt(config, x, y)
 	return nil
 end
 
-function Simulation.findLadder(config, x, y)
-	for _, ladder in ipairs(config.Ladders) do
+function Simulation.findLadder(config, x, y, regionName)
+	local region = regionConfig(config, regionName)
+	for _, ladder in ipairs(region.Ladders) do
 		if math.abs(x - ladder.X) <= 0.9 and y >= ladder.Low - 0.35 and y <= ladder.High + 0.35 then
 			return ladder
 		end
@@ -24,9 +33,12 @@ function Simulation.findLadder(config, x, y)
 end
 
 function Simulation.step(config, state, dt, now)
+	local region = regionConfig(config, state.region)
 	if state.respawnAt > 0 then
 		if now >= state.respawnAt then
-			local spawn = config.Anchors.PlayerSpawn
+			state.region = "Village"
+			region = regionConfig(config, state.region)
+			local spawn = region.Spawn
 			state.x = spawn.X
 			state.y = spawn.Y
 			state.vx = 0
@@ -36,6 +48,11 @@ function Simulation.step(config, state, dt, now)
 			state.grounded = true
 			state.onLadder = false
 			state.ladderId = nil
+			state.dropPlatformId = nil
+			state.dropTimer = 0
+			state.hitUntil = 0
+			state.invulnerableUntil = now + 0.75
+			state.input = { left = false, right = false, up = false, down = false }
 			state.action = "idle"
 		end
 		return state
@@ -47,7 +64,7 @@ function Simulation.step(config, state, dt, now)
 		state.facing = horizontal
 	end
 	state.vx = horizontal * config.Movement.Speed
-	state.x = math.clamp(state.x + state.vx * dt, config.Bounds.Left, config.Bounds.Right)
+	state.x = math.clamp(state.x + state.vx * dt, region.Bounds.Left, region.Bounds.Right)
 
 	if state.dropTimer > 0 then
 		state.dropTimer = math.max(0, state.dropTimer - dt)
@@ -56,7 +73,7 @@ function Simulation.step(config, state, dt, now)
 		end
 	end
 
-	local ladder = Simulation.findLadder(config, state.x, state.y)
+	local ladder = Simulation.findLadder(config, state.x, state.y, state.region)
 	if vertical ~= 0 and ladder and state.dropTimer <= 0 then
 		state.onLadder = true
 		state.ladderId = ladder.Id
@@ -64,7 +81,7 @@ function Simulation.step(config, state, dt, now)
 		state.vy = 0
 		state.y = math.clamp(state.y + vertical * config.Movement.ClimbSpeed * dt, ladder.Low, ladder.High)
 		if state.y <= ladder.Low or state.y >= ladder.High then
-			state.grounded = Simulation.platformAt(config, state.x, state.y) ~= nil
+			state.grounded = Simulation.platformAt(config, state.x, state.y, state.region) ~= nil
 			state.onLadder = false
 			state.ladderId = nil
 		end
@@ -79,7 +96,7 @@ function Simulation.step(config, state, dt, now)
 		local nextY = previousY + state.vy * dt
 		local landing = nil
 		if state.vy <= 0 then
-			for _, platform in ipairs(config.Platforms) do
+			for _, platform in ipairs(region.Platforms) do
 				local isDroppedPlatform = state.dropPlatformId == platform.Id and state.dropTimer > 0
 				local overlapsX = state.x + config.Movement.BodyHalfWidth >= platform.Left
 					and state.x - config.Movement.BodyHalfWidth <= platform.Right

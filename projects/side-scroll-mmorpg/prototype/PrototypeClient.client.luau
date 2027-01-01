@@ -1,5 +1,5 @@
 --!strict
--- 2D GUI renderer and cross-device input for the P0 graybox.
+-- 2D GUI renderer and cross-device input for the first playable slice.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -17,35 +17,52 @@ type LadderData = { Id: string, X: number, Low: number, High: number }
 type PlayerSnapshot = {
 	userId: number,
 	name: string,
+	region: string,
 	x: number,
 	y: number,
 	hp: number,
 	maxHp: number,
+	mp: number,
+	maxMp: number,
+	level: number,
+	xp: number,
+	xpToNext: number,
+	gold: number,
+	shards: number,
 	facing: number,
 	action: string,
-	equipped: number,
+	weaponId: string?,
+	weaponColumn: number,
 	hurt: boolean,
 	attacking: boolean,
+	quest: { id: string, title: string, objective: string, progress: number, target: number },
+	inventory: { { id: string, name: string, kind: string, quantity: number, equipped: boolean, upgrade: number } },
 }
-type MonsterSnapshot = {
+type EnemySnapshot = {
+	id: string,
+	kind: string,
+	name: string,
 	x: number,
 	y: number,
 	hp: number,
 	maxHp: number,
 	flashUntil: number,
 	attackUntil: number,
+	telegraphUntil: number?,
+	dead: boolean,
 }
 type WorldPacket = {
-	version: string,
+	region: string,
+	name: string,
 	bounds: { Left: number, Right: number },
 	platforms: { PlatformData },
 	ladders: { LadderData },
-	anchors: { [string]: { X: number, Y: number } },
-	monster: { name: string, maxHp: number },
+	interactables: { { Id: string, X: number, Y: number, Label: string, Icon: string } },
 }
-type Snapshot = { players: { PlayerSnapshot }, monster: MonsterSnapshot, serverTime: number }
+type Snapshot = { region: string, players: { PlayerSnapshot }, enemies: { EnemySnapshot }, serverTime: number }
 type PlatformVisual = { data: PlatformData, root: Frame, image: ImageLabel }
 type LadderVisual = { data: LadderData, root: Frame, leftRail: Frame, rightRail: Frame, rungs: { Frame } }
+type MarkerVisual = { data: { Id: string, X: number, Y: number, Label: string, Icon: string }, root: Frame }
 type BackgroundLayer = {
 	gui: ImageLabel,
 	worldX: number,
@@ -158,9 +175,14 @@ end
 
 local currentSnapshot: Snapshot? = nil
 local playerSprites: { [number]: any } = {}
+local monsterSprites: { [string]: any } = {}
 local platformVisuals: { PlatformVisual } = {}
 local ladderVisuals: { LadderVisual } = {}
+local markerVisuals: { MarkerVisual } = {}
 local backgroundLayers: { BackgroundLayer } = {}
+local currentInteractables: { { Id: string, X: number, Y: number, Label: string, Icon: string } } = {}
+local currentRegion = "Village"
+local currentRegionName = "솔바람 마을"
 local cameraX = -22
 local inputState = { left = false, right = false, up = false, down = false }
 local lastInputSent = ""
@@ -272,9 +294,9 @@ local function makePlayerSprite(userId: number, name: string)
 	}
 end
 
-local function makeMonster()
+local function makeMonster(id: string, name: string)
 	local root = Instance.new("Frame")
-	root.Name = "Monster_Leafback"
+	root.Name = "Enemy_" .. id
 	root.Size = UDim2.fromOffset(84, 78)
 	root.AnchorPoint = Vector2.new(0.5, 1)
 	root.BackgroundTransparency = 1
@@ -289,16 +311,36 @@ local function makeMonster()
 	image.Size = UDim2.fromScale(1, 1)
 	image.ImageRectSize = Art.Monster.CellSize
 	image.ZIndex = 2
+	local nameplate = addNameplate(root, name)
+	nameplate.Position = UDim2.new(0.5, 0, 0, -19)
+	nameplate.ZIndex = 4
 	local hpBack = makeFrame(root, "HealthBack", UDim2.fromOffset(56, 5), palette.hpBack)
 	hpBack.AnchorPoint = Vector2.new(0.5, 1)
 	hpBack.Position = UDim2.new(0.5, 0, 0, -3)
 	local hpFill = makeFrame(hpBack, "Health", UDim2.fromScale(1, 1), palette.hp)
-	return { root = root, scale = scaleObject, image = image, hpBack = hpBack, hpFill = hpFill }
+	return { root = root, scale = scaleObject, image = image, hpBack = hpBack, hpFill = hpFill, nameplate = nameplate }
 end
 
-local monsterSprite = makeMonster()
+local function makeMarker(data)
+	local root = makeFrame(worldLayer, "Interact_" .. data.Id, UDim2.fromOffset(94, 32), palette.ink, 0.14)
+	root.AnchorPoint = Vector2.new(0.5, 1)
+	addCorner(root, 8)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = palette.gold
+	stroke.Transparency = 0.25
+	stroke.Thickness = 1
+	stroke.Parent = root
+	local icon = makeLabel(root, "Icon", data.Icon, UDim2.fromOffset(32, 28), palette.gold, 11)
+	icon.Position = UDim2.fromOffset(5, 2)
+	icon.TextXAlignment = Enum.TextXAlignment.Center
+	icon.Font = Enum.Font.GothamBold
+	local label = makeLabel(root, "Label", data.Label, UDim2.new(1, -40, 1, 0), palette.cream, 10)
+	label.Position = UDim2.fromOffset(36, 0)
+	label.TextTruncate = Enum.TextTruncate.AtEnd
+	return { data = data, root = root }
+end
 
-local hud = makeFrame(gui, "HudPlate", UDim2.fromOffset(266, 86), palette.ink, 0.12)
+local hud = makeFrame(gui, "HudPlate", UDim2.fromOffset(290, 118), palette.ink, 0.12)
 hud.Position = UDim2.fromOffset(18, 18)
 addCorner(hud, 10)
 local hudStroke = Instance.new("UIStroke")
@@ -306,16 +348,26 @@ hudStroke.Color = Color3.fromRGB(188, 164, 112)
 hudStroke.Transparency = 0.42
 hudStroke.Thickness = 1
 hudStroke.Parent = hud
-local regionName = makeLabel(hud, "RegionName", "솔바람 들판", UDim2.fromOffset(232, 24), palette.cream, 17)
-regionName.Position = UDim2.fromOffset(17, 8)
+local regionName = makeLabel(hud, "RegionName", "솔바람 마을", UDim2.fromOffset(254, 24), palette.cream, 17)
+regionName.Position = UDim2.fromOffset(17, 7)
 regionName.Font = Enum.Font.GothamBold
-local hpText = makeLabel(hud, "HealthText", "HP  100 / 100", UDim2.fromOffset(170, 19), palette.cream, 12)
-hpText.Position = UDim2.fromOffset(17, 39)
-local hpBack = makeFrame(hud, "HealthBack", UDim2.fromOffset(230, 11), palette.hpBack)
-hpBack.Position = UDim2.fromOffset(17, 63)
+local levelText = makeLabel(hud, "LevelText", "Lv. 1    EXP 0 / 120", UDim2.fromOffset(254, 18), palette.gold, 11)
+levelText.Position = UDim2.fromOffset(17, 31)
+levelText.Font = Enum.Font.GothamBold
+local hpText = makeLabel(hud, "HealthText", "HP  100 / 100", UDim2.fromOffset(230, 18), palette.cream, 11)
+hpText.Position = UDim2.fromOffset(17, 52)
+local hpBack = makeFrame(hud, "HealthBack", UDim2.fromOffset(254, 9), palette.hpBack)
+hpBack.Position = UDim2.fromOffset(17, 72)
 addCorner(hpBack, 6)
 local hpFill = makeFrame(hpBack, "HealthFill", UDim2.fromScale(1, 1), palette.hp)
 addCorner(hpFill, 6)
+local mpText = makeLabel(hud, "ManaText", "MP  80 / 80", UDim2.fromOffset(230, 17), palette.cream, 10)
+mpText.Position = UDim2.fromOffset(17, 85)
+local mpBack = makeFrame(hud, "ManaBack", UDim2.fromOffset(254, 7), Color3.fromRGB(27, 49, 78))
+mpBack.Position = UDim2.fromOffset(17, 104)
+addCorner(mpBack, 5)
+local mpFill = makeFrame(mpBack, "ManaFill", UDim2.fromScale(1, 1), palette.blue)
+addCorner(mpFill, 5)
 
 local miniMap = makeFrame(gui, "MiniMap", UDim2.fromOffset(176, 76), palette.ink, 0.16)
 miniMap.AnchorPoint = Vector2.new(1, 0)
@@ -331,7 +383,191 @@ end
 local miniDot = makeFrame(miniMap, "PlayerMarker", UDim2.fromOffset(7, 7), palette.gold)
 addCorner(miniDot, 100)
 
-local skillDock = makeFrame(gui, "SkillDock", UDim2.fromOffset(224, 62), palette.ink, 0.12)
+local questPanel = makeFrame(gui, "QuestTracker", UDim2.fromOffset(270, 78), palette.ink, 0.14)
+questPanel.AnchorPoint = Vector2.new(1, 0)
+questPanel.Position = UDim2.new(1, -18, 0, 104)
+addCorner(questPanel, 10)
+local questStroke = Instance.new("UIStroke")
+questStroke.Color = palette.gold
+questStroke.Transparency = 0.58
+questStroke.Thickness = 1
+questStroke.Parent = questPanel
+local questTitle = makeLabel(questPanel, "QuestTitle", "첫 사냥 준비", UDim2.new(1, -20, 0, 24), palette.gold, 13)
+questTitle.Position = UDim2.fromOffset(12, 6)
+questTitle.Font = Enum.Font.GothamBold
+local questObjective = makeLabel(questPanel, "QuestObjective", "안내자에게 사냥 의뢰를 받으세요", UDim2.new(1, -20, 0, 20), palette.cream, 11)
+questObjective.Position = UDim2.fromOffset(12, 30)
+local questProgress = makeLabel(questPanel, "QuestProgress", "", UDim2.new(1, -20, 0, 16), palette.grassLight, 10)
+questProgress.Position = UDim2.fromOffset(12, 52)
+questProgress.TextXAlignment = Enum.TextXAlignment.Right
+
+local inventoryButton = Instance.new("TextButton")
+inventoryButton.Name = "InventoryButton"
+inventoryButton.Size = UDim2.fromOffset(92, 34)
+inventoryButton.AnchorPoint = Vector2.new(1, 0)
+inventoryButton.Position = UDim2.new(1, -18, 0, 190)
+inventoryButton.BackgroundColor3 = palette.ink
+inventoryButton.BackgroundTransparency = 0.1
+inventoryButton.BorderSizePixel = 0
+inventoryButton.Text = "가방  [I]"
+inventoryButton.TextColor3 = palette.cream
+inventoryButton.TextSize = 12
+inventoryButton.Font = Enum.Font.GothamBold
+inventoryButton.Parent = gui
+addCorner(inventoryButton, 8)
+
+local interactionHint = makeFrame(gui, "InteractionHint", UDim2.fromOffset(270, 36), palette.ink, 0.12)
+interactionHint.AnchorPoint = Vector2.new(0.5, 1)
+interactionHint.Position = UDim2.new(0.5, 0, 1, -94)
+interactionHint.Visible = false
+addCorner(interactionHint, 9)
+local interactionText = makeLabel(interactionHint, "Text", "", UDim2.new(1, -78, 1, 0), palette.cream, 12)
+interactionText.Position = UDim2.fromOffset(10, 0)
+interactionText.TextXAlignment = Enum.TextXAlignment.Center
+interactionText.Font = Enum.Font.GothamBold
+local interactionTapButton = Instance.new("TextButton")
+interactionTapButton.Name = "Interact"
+interactionTapButton.Size = UDim2.fromOffset(62, 28)
+interactionTapButton.Position = UDim2.new(1, -68, 0.5, -14)
+interactionTapButton.BackgroundColor3 = Color3.fromRGB(119, 91, 48)
+interactionTapButton.BorderSizePixel = 0
+interactionTapButton.Text = "E  이동"
+interactionTapButton.TextColor3 = palette.cream
+interactionTapButton.TextSize = 10
+interactionTapButton.Font = Enum.Font.GothamBold
+interactionTapButton.Parent = interactionHint
+addCorner(interactionTapButton, 6)
+interactionTapButton.Activated:Connect(function()
+	remote:FireServer("Interact")
+end)
+
+local noticePlate = makeFrame(gui, "NoticeToast", UDim2.fromOffset(360, 38), palette.ink, 0.1)
+noticePlate.AnchorPoint = Vector2.new(0.5, 0)
+noticePlate.Position = UDim2.new(0.5, 0, 0, 74)
+noticePlate.Visible = false
+addCorner(noticePlate, 9)
+local noticeText = makeLabel(noticePlate, "Text", "", UDim2.new(1, -20, 1, 0), palette.cream, 12)
+noticeText.Position = UDim2.fromOffset(10, 0)
+noticeText.TextXAlignment = Enum.TextXAlignment.Center
+noticeText.Font = Enum.Font.GothamBold
+local noticeExpires = 0
+
+local bossBar = makeFrame(gui, "BossBar", UDim2.fromOffset(430, 50), palette.ink, 0.12)
+bossBar.AnchorPoint = Vector2.new(0.5, 0)
+bossBar.Position = UDim2.new(0.5, 0, 0, 18)
+bossBar.Visible = false
+addCorner(bossBar, 10)
+local bossName = makeLabel(bossBar, "BossName", "숲의 수호자", UDim2.new(1, -24, 0, 20), palette.cream, 13)
+bossName.Position = UDim2.fromOffset(12, 4)
+bossName.Font = Enum.Font.GothamBold
+local bossBack = makeFrame(bossBar, "HealthBack", UDim2.new(1, -24, 0, 12), palette.hpBack)
+bossBack.Position = UDim2.fromOffset(12, 30)
+addCorner(bossBack, 6)
+local bossFill = makeFrame(bossBack, "Health", UDim2.fromScale(1, 1), Color3.fromRGB(183, 93, 177))
+addCorner(bossFill, 6)
+
+local modal = makeFrame(gui, "GamePanel", UDim2.fromOffset(360, 390), palette.ink, 0.04)
+modal.AnchorPoint = Vector2.new(0.5, 0.5)
+modal.Position = UDim2.fromScale(0.5, 0.5)
+modal.Visible = false
+modal.ZIndex = 40
+addCorner(modal, 12)
+local modalStroke = Instance.new("UIStroke")
+modalStroke.Color = palette.gold
+modalStroke.Thickness = 1.5
+modalStroke.Transparency = 0.28
+modalStroke.Parent = modal
+local modalTitle = makeLabel(modal, "Title", "가방", UDim2.new(1, -70, 0, 34), palette.gold, 18)
+modalTitle.Position = UDim2.fromOffset(18, 12)
+modalTitle.Font = Enum.Font.GothamBold
+modalTitle.ZIndex = 41
+local closePanelButton = Instance.new("TextButton")
+closePanelButton.Name = "Close"
+closePanelButton.Size = UDim2.fromOffset(38, 32)
+closePanelButton.Position = UDim2.new(1, -52, 0, 10)
+closePanelButton.BackgroundColor3 = Color3.fromRGB(63, 73, 89)
+closePanelButton.BorderSizePixel = 0
+closePanelButton.Text = "X"
+closePanelButton.TextColor3 = palette.cream
+closePanelButton.TextSize = 14
+closePanelButton.Font = Enum.Font.GothamBold
+closePanelButton.ZIndex = 41
+closePanelButton.Parent = modal
+addCorner(closePanelButton, 7)
+local modalSummary = makeLabel(modal, "Summary", "", UDim2.new(1, -36, 0, 54), palette.cream, 11)
+modalSummary.Position = UDim2.fromOffset(18, 52)
+modalSummary.TextYAlignment = Enum.TextYAlignment.Top
+modalSummary.TextWrapped = true
+modalSummary.ZIndex = 41
+local selectedScreen: string? = nil
+local itemRows = {}
+for index = 1, 6 do
+	local row = Instance.new("TextButton")
+	row.Name = "ItemRow_" .. tostring(index)
+	row.Size = UDim2.new(1, -36, 0, 38)
+	row.Position = UDim2.fromOffset(18, 110 + (index - 1) * 42)
+	row.BackgroundColor3 = Color3.fromRGB(43, 55, 77)
+	row.BackgroundTransparency = 0.05
+	row.BorderSizePixel = 0
+	row.Text = ""
+	row.TextColor3 = palette.cream
+	row.TextSize = 12
+	row.TextXAlignment = Enum.TextXAlignment.Left
+	row.Font = Enum.Font.GothamMedium
+	row.ZIndex = 41
+	row.Visible = false
+	row.Parent = modal
+	addCorner(row, 7)
+	table.insert(itemRows, row)
+	row.Activated:Connect(function()
+		local id = row:GetAttribute("ItemId")
+		local kind = row:GetAttribute("ItemKind")
+		if selectedScreen == "Inventory" and kind == "weapon" and type(id) == "string" then
+			remote:FireServer("EquipItem", { id = id })
+		elseif selectedScreen == "Inventory" and kind == "consumable" then
+			remote:FireServer("UsePotion")
+		end
+	end)
+end
+local modalActionButton = Instance.new("TextButton")
+modalActionButton.Name = "Action"
+modalActionButton.Size = UDim2.new(1, -36, 0, 38)
+modalActionButton.Position = UDim2.new(0, 18, 1, -52)
+modalActionButton.BackgroundColor3 = Color3.fromRGB(119, 91, 48)
+modalActionButton.BorderSizePixel = 0
+modalActionButton.Text = ""
+modalActionButton.TextColor3 = palette.cream
+modalActionButton.TextSize = 12
+modalActionButton.Font = Enum.Font.GothamBold
+modalActionButton.ZIndex = 41
+modalActionButton.Parent = modal
+addCorner(modalActionButton, 8)
+
+local function openPanel(screen: string)
+	selectedScreen = screen
+	modal.Visible = true
+	modalTitle.Text = if screen == "Shop" then "보급 상점" elseif screen == "Upgrade" then "장비 강화" else "가방 / 장비"
+end
+
+local function closePanel()
+	selectedScreen = nil
+	modal.Visible = false
+end
+
+closePanelButton.Activated:Connect(closePanel)
+inventoryButton.Activated:Connect(function()
+	openPanel("Inventory")
+	remote:FireServer("OpenInventory")
+end)
+modalActionButton.Activated:Connect(function()
+	if selectedScreen == "Shop" then
+		remote:FireServer("BuyPotion")
+	elseif selectedScreen == "Upgrade" then
+		remote:FireServer("UpgradeWeapon")
+	end
+end)
+
+local skillDock = makeFrame(gui, "SkillDock", UDim2.fromOffset(374, 62), palette.ink, 0.12)
 skillDock.AnchorPoint = Vector2.new(1, 1)
 skillDock.Position = UDim2.new(1, -18, 1, -18)
 addCorner(skillDock, 10)
@@ -357,11 +593,13 @@ local function makeActionButton(parent: Instance, name: string, text: string, x:
 	return button
 end
 
-local attackButton = makeActionButton(skillDock, "AttackButton", "검격", 54, 74, "J")
-local skillButton = makeActionButton(skillDock, "SkillButton", "돌풍", 134, 78, "K")
+local attackButton = makeActionButton(skillDock, "AttackButton", "검격", 48, 72, "Z")
+local skillButton = makeActionButton(skillDock, "SkillButton", "돌풍", 123, 72, "X")
 local skillTimer = makeLabel(skillButton, "Cooldown", "", UDim2.fromScale(1, 1), palette.gold, 11)
 skillTimer.TextXAlignment = Enum.TextXAlignment.Center
 skillTimer.Font = Enum.Font.GothamBold
+local dodgeButton = makeActionButton(skillDock, "DodgeButton", "회피", 198, 72, "C")
+local arcButton = makeActionButton(skillDock, "ArcButton", "연속", 273, 82, "V")
 
 local touchControls = makeFrame(gui, "TouchControls", UDim2.fromScale(1, 1), Color3.new(1, 1, 1), 1)
 touchControls.Visible = false
@@ -370,7 +608,7 @@ local movePad = makeFrame(touchControls, "MovePad", UDim2.fromOffset(178, 88), p
 movePad.AnchorPoint = Vector2.new(0, 1)
 movePad.Position = UDim2.new(0, 16, 1, -18)
 addCorner(movePad, 14)
-local actionPad = makeFrame(touchControls, "ActionPad", UDim2.fromOffset(226, 88), palette.ink, 0.22)
+local actionPad = makeFrame(touchControls, "ActionPad", UDim2.fromOffset(282, 88), palette.ink, 0.22)
 actionPad.AnchorPoint = Vector2.new(1, 1)
 actionPad.Position = UDim2.new(1, -16, 1, -18)
 addCorner(actionPad, 14)
@@ -397,9 +635,12 @@ local leftButton = makeTouchButton(movePad, "Left", "◀", 8, 14, 54, 60)
 local rightButton = makeTouchButton(movePad, "Right", "▶", 68, 14, 54, 60)
 local upButton = makeTouchButton(movePad, "ClimbUp", "↑", 128, 8, 42, 34)
 local downButton = makeTouchButton(movePad, "ClimbDown", "↓", 128, 48, 42, 34)
-local jumpButton = makeTouchButton(actionPad, "Jump", "점프", 8, 14, 66, 60)
-local touchAttackButton = makeTouchButton(actionPad, "Attack", "검격", 80, 14, 66, 60)
-local touchSkillButton = makeTouchButton(actionPad, "Skill", "돌풍", 152, 14, 66, 60)
+local jumpButton = makeTouchButton(actionPad, "Jump", "점프", 4, 14, 44, 60)
+local touchAttackButton = makeTouchButton(actionPad, "Attack", "검격", 50, 14, 44, 60)
+local touchSkillButton = makeTouchButton(actionPad, "Skill", "돌풍", 96, 14, 44, 60)
+local touchDodgeButton = makeTouchButton(actionPad, "Dodge", "회피", 142, 14, 44, 60)
+local touchArcButton = makeTouchButton(actionPad, "Arc", "연속", 188, 14, 44, 60)
+local touchPotionButton = makeTouchButton(actionPad, "Potion", "물약", 234, 14, 44, 60)
 
 local function refreshDeviceLayout()
 	local ok, preferred = pcall(function()
@@ -526,6 +767,17 @@ local function skill()
 	showSlash(true)
 	sendAction("Skill")
 end
+local function dodge()
+	sendAction("Dodge")
+end
+local function arc()
+	skillCooldownUntil = os.clock() + 7.0
+	showSlash(true)
+	sendAction("Arc")
+end
+local function usePotion()
+	remote:FireServer("UsePotion")
+end
 
 jumpButton.InputBegan:Connect(function(inputObject)
 	if
@@ -537,8 +789,13 @@ jumpButton.InputBegan:Connect(function(inputObject)
 end)
 touchAttackButton.Activated:Connect(attack)
 touchSkillButton.Activated:Connect(skill)
+touchDodgeButton.Activated:Connect(dodge)
+touchArcButton.Activated:Connect(arc)
+touchPotionButton.Activated:Connect(usePotion)
 attackButton.Activated:Connect(attack)
 skillButton.Activated:Connect(skill)
+dodgeButton.Activated:Connect(dodge)
+arcButton.Activated:Connect(arc)
 
 local keyInputs = {
 	[Enum.KeyCode.A] = "left",
@@ -562,12 +819,21 @@ UserInputService.InputBegan:Connect(function(inputObject, _processed)
 	end
 	if inputObject.KeyCode == Enum.KeyCode.Space then
 		jump()
-	elseif inputObject.KeyCode == Enum.KeyCode.J then
+	elseif inputObject.KeyCode == Enum.KeyCode.J or inputObject.KeyCode == Enum.KeyCode.Z then
 		attack()
-	elseif inputObject.KeyCode == Enum.KeyCode.K then
+	elseif inputObject.KeyCode == Enum.KeyCode.K or inputObject.KeyCode == Enum.KeyCode.X then
 		skill()
+	elseif inputObject.KeyCode == Enum.KeyCode.C then
+		dodge()
+	elseif inputObject.KeyCode == Enum.KeyCode.V then
+		arc()
+	elseif inputObject.KeyCode == Enum.KeyCode.B then
+		usePotion()
 	elseif inputObject.KeyCode == Enum.KeyCode.E then
-		sendAction("Equip")
+		sendAction("Interact")
+	elseif inputObject.KeyCode == Enum.KeyCode.I then
+		openPanel("Inventory")
+		remote:FireServer("OpenInventory")
 	end
 end)
 
@@ -612,15 +878,95 @@ local function hitFlash(userId: number)
 	tween:Play()
 end
 
+local function clearWorld()
+	for _, visual in ipairs(platformVisuals) do
+		visual.root:Destroy()
+	end
+	for _, visual in ipairs(ladderVisuals) do
+		visual.root:Destroy()
+	end
+	for _, visual in ipairs(markerVisuals) do
+		visual.root:Destroy()
+	end
+	table.clear(platformVisuals)
+	table.clear(ladderVisuals)
+	table.clear(markerVisuals)
+end
+
+local function applyWorld(world: WorldPacket)
+	clearWorld()
+	currentRegion = world.region
+	currentRegionName = world.name
+	currentInteractables = world.interactables
+	regionName.Text = world.name
+	for _, platform in ipairs(world.platforms) do
+		makePlatformVisual(platform)
+	end
+	for _, ladder in ipairs(world.ladders) do
+		makeLadderVisual(ladder)
+	end
+	for _, target in ipairs(world.interactables) do
+		table.insert(markerVisuals, makeMarker(target))
+	end
+	if world.region == "Village" then
+		miniTitle.Text = "VILLAGE"
+	elseif world.region == "Boss" then
+		miniTitle.Text = "BOSS HALL"
+	else
+		miniTitle.Text = "FIELD MAP"
+	end
+end
+
+local function updatePanel(localState: PlayerSnapshot?)
+	if not selectedScreen or not localState then
+		return
+	end
+	for _, row in ipairs(itemRows) do
+		row.Visible = false
+		row:SetAttribute("ItemId", nil)
+		row:SetAttribute("ItemKind", nil)
+	end
+	if selectedScreen == "Shop" then
+		modalSummary.Text = string.format("회복 물약\nHP를 45 회복합니다. 보유 Gold: %d", localState.gold)
+		modalActionButton.Text = "회복 물약 구매 · 5 Gold"
+		modalActionButton.Visible = true
+	elseif selectedScreen == "Upgrade" then
+		local swordText = if localState.weaponId == "weapon_practice" then "수련 장검 장착 중" else "수련 장검을 인벤토리에 보유"
+		modalSummary.Text = swordText .. string.format("\n필요: 20 Gold + 숲의 파편 1개 · 보유 %d Gold / %d 파편", localState.gold, localState.shards)
+		modalActionButton.Text = "수련 장검 +1 강화"
+		modalActionButton.Visible = true
+	else
+		modalSummary.Text = string.format("Lv.%d    HP %d/%d    MP %d/%d\nGold %d    숲의 파편 %d", localState.level, localState.hp, localState.maxHp, localState.mp, localState.maxMp, localState.gold, localState.shards)
+		modalActionButton.Visible = false
+		for index, item in ipairs(localState.inventory) do
+			local row = itemRows[index]
+			if row then
+				row.Visible = true
+				row:SetAttribute("ItemId", item.id)
+				row:SetAttribute("ItemKind", item.kind)
+				if item.kind == "weapon" then
+					local status = if item.equipped then "장착 중" else "장착"
+					local upgrade = if item.upgrade > 0 then "  +" .. tostring(item.upgrade) else ""
+					row.Text = string.format("   %s  %s%s", status, item.name, upgrade)
+				elseif item.kind == "consumable" then
+					row.Text = string.format("   사용  %s  x%d", item.name, item.quantity)
+				else
+					row.Text = string.format("   재료  %s  x%d", item.name, item.quantity)
+				end
+			end
+		end
+	end
+	for _, marker in ipairs(markerVisuals) do
+		marker.root.Position = UDim2.fromOffset(
+			projectX(marker.data.X, scale, viewport.X),
+			projectY(marker.data.Y, scale, viewport.Y) - 14
+		)
+	end
+end
+
 remote.OnClientEvent:Connect(function(message: string, payload: any)
-	if message == "Init" then
-		local initialWorld = payload :: WorldPacket
-		for _, platform in ipairs(initialWorld.platforms) do
-			makePlatformVisual(platform)
-		end
-		for _, ladder in ipairs(initialWorld.ladders) do
-			makeLadderVisual(ladder)
-		end
+	if message == "Init" or message == "Region" then
+		applyWorld(payload :: WorldPacket)
 	elseif message == "Snapshot" then
 		local snapshot = payload :: Snapshot
 		currentSnapshot = snapshot
@@ -637,16 +983,43 @@ remote.OnClientEvent:Connect(function(message: string, payload: any)
 				playerSprites[userId] = nil
 			end
 		end
-	elseif message == "Hit" and type(payload) == "table" then
-		if payload.target == "monster" then
-			showPopup("-" .. tostring(payload.damage), payload.x, payload.y + 1.4, palette.gold)
-		else
-			local userId = tonumber(payload.target)
-			if userId then
-				hitFlash(userId)
-				showPopup("-" .. tostring(payload.damage), payload.x, payload.y + 2.0, palette.hp)
+		local liveEnemies = {}
+		for _, enemy in ipairs(snapshot.enemies) do
+			liveEnemies[enemy.id] = true
+			if not monsterSprites[enemy.id] then
+				monsterSprites[enemy.id] = makeMonster(enemy.id, enemy.name)
 			end
 		end
+		for id, sprite in pairs(monsterSprites) do
+			if not liveEnemies[id] then
+				sprite.root:Destroy()
+				monsterSprites[id] = nil
+			end
+		end
+	elseif message == "Hit" and type(payload) == "table" then
+		local userId = tonumber(payload.target)
+		if userId then
+			hitFlash(userId)
+			showPopup("-" .. tostring(payload.damage), payload.x, payload.y + 2.0, palette.hp)
+		else
+			showPopup("-" .. tostring(payload.damage), payload.x, payload.y + 1.4, palette.gold)
+		end
+	elseif message == "Notice" and type(payload) == "table" then
+		noticeText.Text = tostring(payload.text or "")
+		noticeText.TextColor3 = if payload.tone == "reward" or payload.tone == "level" then palette.gold else palette.cream
+		noticePlate.Visible = true
+		noticeExpires = os.clock() + 2.8
+	elseif message == "Gain" and type(payload) == "table" then
+		if payload.xp then
+			showPopup("+" .. tostring(payload.xp) .. " EXP", cameraX, 2.8, palette.green)
+		end
+		if payload.gold then
+			showPopup("+" .. tostring(payload.gold) .. " Gold", cameraX, 2.1, palette.gold)
+		end
+	elseif message == "Open" and type(payload) == "table" then
+		openPanel(tostring(payload.screen or "Inventory"))
+	elseif message == "Miss" then
+		showPopup("빗나감", cameraX, 2.0, palette.cream)
 	end
 end)
 
@@ -725,19 +1098,37 @@ local function updateSprite(
 	sprite.nameplate.Text = state.name
 
 	local cellSize = Art.Character.CellSize
-	local facingColumn = if state.facing >= 0 then 0 else 1
-	sprite.image.Image = Art.Character.Image
+	local frame = if state.facing >= 0 then Art.Character.Frames.Idle else Art.Character.Frames.IdleLeft
+	if state.action == "move" or state.action == "climb_up" or state.action == "climb_down" then
+		frame = if state.facing >= 0 then Art.Character.Frames.Move else Art.Character.Frames.MoveLeft
+	elseif state.action == "attack" and state.weaponColumn == 0 then
+		frame = if state.facing >= 0 then Art.Character.Frames.Attack else Art.Character.Frames.AttackLeft
+	elseif state.action == "attack" then
+		frame = if state.facing >= 0 then Art.Character.Frames.Move else Art.Character.Frames.MoveLeft
+	elseif state.action == "hit" or state.action == "dead" then
+		frame = if state.facing >= 0 then Art.Character.Frames.Hit else Art.Character.Frames.HitLeft
+	elseif state.action == "jump" then
+		sprite.image.Image = Art.Traversal.Image
+		frame = Art.Traversal.Frames.Jump
+	elseif state.action == "fall" then
+		sprite.image.Image = Art.Traversal.Image
+		frame = Art.Traversal.Frames.Fall
+	end
+	if state.action ~= "jump" and state.action ~= "fall" then
+		sprite.image.Image = Art.Character.Image
+	end
 	sprite.image.ImageRectSize = cellSize
-	sprite.image.ImageRectOffset = Vector2.new(facingColumn * cellSize.X, 0)
+	sprite.image.ImageRectOffset = Vector2.new(frame.X * cellSize.X, frame.Y * cellSize.Y)
 	sprite.image.ImageColor3 = if state.hurt then Color3.fromRGB(255, 178, 178) else Color3.new(1, 1, 1)
+	sprite.root.Rotation = if state.action == "dead" then 90 else 0
 
-	local equipmentColumn = if state.equipped == 1 then 1 else 0
+	local equipmentColumn = math.max(0, state.weaponColumn)
 	local equipmentRow = if state.facing >= 0 then 0 else 1
 	sprite.weapon.ImageRectOffset = Vector2.new(
 		equipmentColumn * Art.Weapon.CellSize.X,
 		equipmentRow * Art.Weapon.CellSize.Y
 	)
-	sprite.weapon.Visible = true
+	sprite.weapon.Visible = state.weaponColumn >= 0 and state.action ~= "dead" and not (state.action == "attack" and state.weaponColumn == 0)
 	if state.facing >= 0 then
 		sprite.weapon.AnchorPoint = Vector2.new(0.04, 0.5)
 		sprite.weapon.Position = UDim2.new(0.58, 0, 0.67, 0)
@@ -745,44 +1136,66 @@ local function updateSprite(
 		sprite.weapon.AnchorPoint = Vector2.new(0.96, 0.5)
 		sprite.weapon.Position = UDim2.new(0.42, 0, 0.67, 0)
 	end
+	sprite.weapon.Rotation = if state.action == "attack" then state.facing * -24 else 0
 end
 
-local previousMonsterX: number? = nil
-local monsterFacing = 1
-local previousMonsterHp = 0
-local monsterDefeatedAt = 0
-
-local function updateMonster(snapshot: Snapshot, scale: number, viewport: Vector2, now: number)
-	if not snapshot or not snapshot.monster then
-		monsterSprite.root.Visible = false
-		return
-	end
-	local mob = snapshot.monster
-	if previousMonsterHp > 0 and mob.hp <= 0 then
-		monsterDefeatedAt = now
-	end
-	previousMonsterHp = mob.hp
-	local isDefeated = mob.hp <= 0
-	monsterSprite.root.Visible = not isDefeated or now - monsterDefeatedAt < 1.8
-	monsterSprite.root.Position =
-		UDim2.fromOffset(projectX(mob.x, scale, viewport.X), projectY(mob.y, scale, viewport.Y))
-	monsterSprite.root.Size = UDim2.fromOffset(84, 78)
-	monsterSprite.scale.Scale = math.clamp(scale / 31, 0.72, 1.22)
-	monsterSprite.hpFill.Size = UDim2.fromScale(math.clamp(mob.hp / math.max(1, mob.maxHp), 0, 1), 1)
-	if previousMonsterX then
-		local deltaX = mob.x - previousMonsterX
-		if math.abs(deltaX) > 0.025 then
-			monsterFacing = if deltaX > 0 then 1 else -1
+local enemyTracks: { [string]: { lastX: number?, defeatedAt: number } } = {}
+local function updateMonsters(snapshot: Snapshot, scale: number, viewport: Vector2, now: number)
+	local nowServer = workspace:GetServerTimeNow()
+	local bossShown = false
+	for _, mob in ipairs(snapshot.enemies) do
+		local sprite = monsterSprites[mob.id]
+		if sprite then
+			local track = enemyTracks[mob.id]
+			if not track then
+				track = { lastX = nil, defeatedAt = 0 }
+				enemyTracks[mob.id] = track
+			end
+			if mob.hp <= 0 and track.lastX ~= nil and not sprite.root:GetAttribute("WasDefeated") then
+				track.defeatedAt = now
+				sprite.root:SetAttribute("WasDefeated", true)
+			elseif mob.hp > 0 and sprite.root:GetAttribute("WasDefeated") then
+				sprite.root:SetAttribute("WasDefeated", false)
+			end
+			local isDefeated = mob.hp <= 0
+			sprite.root.Visible = not isDefeated or now - track.defeatedAt < 1.1
+			sprite.root.Position = UDim2.fromOffset(projectX(mob.x, scale, viewport.X), projectY(mob.y, scale, viewport.Y))
+			local size = if mob.kind == "boss" then 142 else if mob.kind == "moss" then 92 else 82
+			sprite.root.Size = UDim2.fromOffset(size, size * 0.9)
+			sprite.scale.Scale = math.clamp(scale / 31, 0.72, 1.22)
+			sprite.nameplate.Text = mob.name
+			sprite.hpFill.Size = UDim2.fromScale(math.clamp(mob.hp / math.max(1, mob.maxHp), 0, 1), 1)
+			local moving = track.lastX ~= nil and math.abs(mob.x - track.lastX) > 0.025
+			track.lastX = mob.x
+			local frames = Art.Monster.Frames
+			local frame = if mob.hp <= 0 then frames.Death else if mob.flashUntil > nowServer then frames.Hit else if mob.attackUntil > nowServer then frames.Attack else if moving then frames.Move else frames.Idle
+			sprite.image.ImageRectSize = Art.Monster.CellSize
+			sprite.image.ImageRectOffset = Vector2.new(frame.X * Art.Monster.CellSize.X, frame.Y * Art.Monster.CellSize.Y)
+			if mob.kind == "moss" then
+				sprite.image.ImageColor3 = Color3.fromRGB(219, 246, 195)
+			elseif mob.kind == "boss" then
+				sprite.image.ImageColor3 = Color3.fromRGB(211, 184, 255)
+			else
+				sprite.image.ImageColor3 = if mob.flashUntil > nowServer then Color3.fromRGB(255, 238, 194) else Color3.new(1, 1, 1)
+			end
+			sprite.hpBack.Visible = not isDefeated
+			if mob.kind == "boss" then
+				bossShown = true
+				bossBar.Visible = currentRegion == "Boss"
+				bossName.Text = string.format("%s  ·  %d / %d", mob.name, mob.hp, mob.maxHp)
+				bossFill.Size = UDim2.fromScale(math.clamp(mob.hp / math.max(1, mob.maxHp), 0, 1), 1)
+				if mob.telegraphUntil and mob.telegraphUntil > nowServer then
+					noticeText.Text = "수호자의 휘두르기 · 점프로 피하세요"
+					noticeText.TextColor3 = palette.hp
+					noticePlate.Visible = true
+					noticeExpires = now + 0.12
+				end
+			end
 		end
 	end
-	previousMonsterX = mob.x
-	local facingColumn = if monsterFacing >= 0 then 0 else 1
-	monsterSprite.image.ImageRectSize = Art.Monster.CellSize
-	monsterSprite.image.ImageRectOffset = Vector2.new(facingColumn * Art.Monster.CellSize.X, 0)
-	monsterSprite.image.ImageColor3 = if mob.flashUntil > workspace:GetServerTimeNow()
-		then Color3.fromRGB(255, 238, 194)
-		else Color3.new(1, 1, 1)
-	monsterSprite.hpBack.Visible = not isDefeated
+	if not bossShown then
+		bossBar.Visible = false
+	end
 end
 
 local function updateHud(localState: PlayerSnapshot?, snapshot: Snapshot, now: number)
@@ -790,14 +1203,36 @@ local function updateHud(localState: PlayerSnapshot?, snapshot: Snapshot, now: n
 		hpText.Text = string.format("HP  %d / %d", localState.hp, localState.maxHp)
 		hpFill.Size = UDim2.fromScale(math.clamp(localState.hp / math.max(1, localState.maxHp), 0, 1), 1)
 		hpFill.BackgroundColor3 = if localState.hp <= 30 then palette.hp else palette.green
+		mpText.Text = string.format("MP  %d / %d", localState.mp, localState.maxMp)
+		mpFill.Size = UDim2.fromScale(math.clamp(localState.mp / math.max(1, localState.maxMp), 0, 1), 1)
+		levelText.Text = string.format("Lv. %d    EXP %d / %d    Gold %d", localState.level, localState.xp, localState.xpToNext, localState.gold)
+		questTitle.Text = localState.quest.title
+		questObjective.Text = localState.quest.objective
+		questProgress.Text = string.format("%d / %d", localState.quest.progress, localState.quest.target)
+		updatePanel(localState)
+		local nearest = nil
+		local nearestDistance = 4.2
+		for _, target in ipairs(currentInteractables) do
+			local dx = target.X - localState.x
+			local dy = target.Y - localState.y
+			local distance = math.sqrt(dx * dx + dy * dy)
+			if math.abs(dy) <= 2 and distance <= nearestDistance then
+				nearest = target
+				nearestDistance = distance
+			end
+		end
+		interactionHint.Visible = nearest ~= nil
+		if nearest then
+			interactionText.Text = "[E] " .. nearest.Label
+		end
+		local region = if currentRegion == "Village" then { Left = -32, Right = 32 } else if currentRegion == "Boss" then { Left = -32, Right = 32 } else { Left = -34, Right = 34 }
+		local xRatio = math.clamp((localState.x - region.Left) / math.max(1, region.Right - region.Left), 0, 1)
+		miniDot.Position = UDim2.fromOffset(16 + xRatio * 140, 38)
 	end
 	local remaining = math.max(0, skillCooldownUntil - now)
 	skillTimer.Text = if remaining > 0.02 then string.format("%.1f", remaining) else ""
-	if snapshot and snapshot.monster then
-		miniDot.Position = UDim2.fromOffset(
-			16 + math.clamp((localState and localState.x or 0) + 34, 0, 68) * 1.96,
-			25 + math.clamp(2 - math.floor((localState and localState.y or 0) / 6 + 0.5), 0, 2) * 13
-		)
+	if noticePlate.Visible and now >= noticeExpires then
+		noticePlate.Visible = false
 	end
 end
 
@@ -830,7 +1265,7 @@ RunService.RenderStepped:Connect(function(dt)
 			updateSprite(sprite, state, screenX, screenY, scale, now)
 		end
 	end
-	updateMonster(currentSnapshot, scale, viewport, now)
+	updateMonsters(currentSnapshot, scale, viewport, now)
 	updateHud(localState, currentSnapshot, now)
 	periodicInputElapsed += dt
 	if periodicInputElapsed >= 0.18 then
