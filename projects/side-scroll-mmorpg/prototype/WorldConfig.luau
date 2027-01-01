@@ -42,7 +42,8 @@ local Config = {
 	Art = {
 		Character = {
 			Image = "rbxassetid://115252094729058",
-			CellSize = Vector2.new(512, 512),
+			-- Roblox downscales the uploaded 4x2 sheet to 1024x512; each cell is 256px.
+			CellSize = Vector2.new(256, 256),
 			Frames = {
 				Idle = Vector2.new(0, 0),
 				Move = Vector2.new(1, 0),
@@ -66,7 +67,8 @@ local Config = {
 		},
 		Monster = {
 			Image = "rbxassetid://113466496880798",
-			CellSize = Vector2.new(512, 512),
+			-- The 3x2 sheet is downscaled to about 1024x683 on Roblox delivery.
+			CellSize = Vector2.new(341, 341),
 			Frames = {
 				Idle = Vector2.new(0, 0),
 				Move = Vector2.new(1, 0),
