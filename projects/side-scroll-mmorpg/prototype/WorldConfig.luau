@@ -41,14 +41,8 @@ local Config = {
 	},
 	Art = {
 		Character = {
-			Image = "rbxassetid://115252094729058",
-			CellSize = Vector2.new(256, 256),
-			Frames = {
-				Idle = Vector2.new(0, 0),
-				Run = Vector2.new(1, 0),
-				Attack = Vector2.new(2, 0),
-				Hit = Vector2.new(3, 0),
-			},
+			Image = "rbxassetid://111594836045093",
+			CellSize = Vector2.new(512, 512),
 		},
 		Traversal = {
 			Image = "rbxassetid://130308330109600",
@@ -61,15 +55,8 @@ local Config = {
 			},
 		},
 		Monster = {
-			Image = "rbxassetid://113466496880798",
-			CellSize = Vector2.new(341, 341),
-			Frames = {
-				Idle = Vector2.new(0, 0),
-				Move = Vector2.new(1, 0),
-				Attack = Vector2.new(2, 0),
-				Hit = Vector2.new(0, 1),
-				Defeat = Vector2.new(1, 1),
-			},
+			Image = "rbxassetid://136271398232445",
+			CellSize = Vector2.new(512, 512),
 		},
 		Weapon = {
 			Image = "rbxassetid://122307006309017",

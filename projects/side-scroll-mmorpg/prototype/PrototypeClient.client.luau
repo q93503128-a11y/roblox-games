@@ -724,36 +724,11 @@ local function updateSprite(
 	sprite.root.Position = UDim2.fromOffset(screenX, screenY - bob * motionScale)
 	sprite.nameplate.Text = state.name
 
-	local row = if state.facing >= 0 then 0 else 1
-	local atlas = Art.Character
-	local frame = Art.Character.Frames.Idle
-	if state.action == "move" then
-		frame = Art.Character.Frames.Run
-	elseif state.action == "attack" then
-		frame = Art.Character.Frames.Attack
-	elseif state.action == "hit" then
-		frame = Art.Character.Frames.Hit
-	elseif state.action == "jump" then
-		atlas = Art.Traversal
-		frame = Art.Traversal.Frames.Jump
-	elseif state.action == "fall" then
-		atlas = Art.Traversal
-		frame = Art.Traversal.Frames.Fall
-	elseif state.action == "climb_down" then
-		atlas = Art.Traversal
-		frame = Art.Traversal.Frames.ClimbDown
-	elseif state.action == "climb_up" then
-		atlas = Art.Traversal
-		frame = Art.Traversal.Frames.ClimbUp
-	elseif state.action == "climb_idle" or state.action == "climb" then
-		atlas = Art.Traversal
-		frame = Art.Traversal.Frames.ClimbUp
-	end
-	local cellSize = atlas.CellSize
-	local facingRow = if atlas == Art.Character then row else 0
-	sprite.image.Image = atlas.Image
+	local cellSize = Art.Character.CellSize
+	local facingColumn = if state.facing >= 0 then 0 else 1
+	sprite.image.Image = Art.Character.Image
 	sprite.image.ImageRectSize = cellSize
-	sprite.image.ImageRectOffset = Vector2.new(frame.X * cellSize.X, (frame.Y + facingRow) * cellSize.Y)
+	sprite.image.ImageRectOffset = Vector2.new(facingColumn * cellSize.X, 0)
 	sprite.image.ImageColor3 = if state.hurt then Color3.fromRGB(255, 178, 178) else Color3.new(1, 1, 1)
 
 	local equipmentColumn = if state.equipped == 1 then 1 else 0
@@ -762,7 +737,7 @@ local function updateSprite(
 		equipmentColumn * Art.Weapon.CellSize.X,
 		equipmentRow * Art.Weapon.CellSize.Y
 	)
-	sprite.weapon.Visible = state.action ~= "attack"
+	sprite.weapon.Visible = true
 	if state.facing >= 0 then
 		sprite.weapon.AnchorPoint = Vector2.new(0.04, 0.5)
 		sprite.weapon.Position = UDim2.new(0.58, 0, 0.67, 0)
@@ -773,6 +748,7 @@ local function updateSprite(
 end
 
 local previousMonsterX: number? = nil
+local monsterFacing = 1
 local previousMonsterHp = 0
 local monsterDefeatedAt = 0
 
@@ -793,21 +769,16 @@ local function updateMonster(snapshot: Snapshot, scale: number, viewport: Vector
 	monsterSprite.root.Size = UDim2.fromOffset(84, 78)
 	monsterSprite.scale.Scale = math.clamp(scale / 31, 0.72, 1.22)
 	monsterSprite.hpFill.Size = UDim2.fromScale(math.clamp(mob.hp / math.max(1, mob.maxHp), 0, 1), 1)
-	local frame = Art.Monster.Frames.Idle
-	if isDefeated then
-		frame = Art.Monster.Frames.Defeat
-	elseif mob.flashUntil > workspace:GetServerTimeNow() then
-		frame = Art.Monster.Frames.Hit
-	elseif mob.attackUntil > workspace:GetServerTimeNow() then
-		frame = Art.Monster.Frames.Attack
-	elseif previousMonsterX and math.abs(mob.x - previousMonsterX) > 0.025 then
-		frame = Art.Monster.Frames.Move
+	if previousMonsterX then
+		local deltaX = mob.x - previousMonsterX
+		if math.abs(deltaX) > 0.025 then
+			monsterFacing = if deltaX > 0 then 1 else -1
+		end
 	end
 	previousMonsterX = mob.x
-	monsterSprite.image.ImageRectOffset = Vector2.new(
-		frame.X * Art.Monster.CellSize.X,
-		frame.Y * Art.Monster.CellSize.Y
-	)
+	local facingColumn = if monsterFacing >= 0 then 0 else 1
+	monsterSprite.image.ImageRectSize = Art.Monster.CellSize
+	monsterSprite.image.ImageRectOffset = Vector2.new(facingColumn * Art.Monster.CellSize.X, 0)
 	monsterSprite.image.ImageColor3 = if mob.flashUntil > workspace:GetServerTimeNow()
 		then Color3.fromRGB(255, 238, 194)
 		else Color3.new(1, 1, 1)
