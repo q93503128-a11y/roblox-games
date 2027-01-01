@@ -116,9 +116,9 @@ function Simulation.step(config, state, dt, now)
 	elseif state.attackUntil > now then
 		state.action = "attack"
 	elseif state.onLadder then
-		state.action = if vertical == 0 then "idle" else "climb"
+		state.action = if vertical == 0 then "climb_idle" elseif vertical > 0 then "climb_up" else "climb_down"
 	elseif not state.grounded then
-		state.action = "jump"
+		state.action = if state.vy > 1 then "jump" else "fall"
 	elseif math.abs(state.vx) > 0 then
 		state.action = "move"
 	else

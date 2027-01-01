@@ -8,6 +8,8 @@ local TweenService = game:GetService("TweenService")
 
 local localPlayer = Players.LocalPlayer
 local remote = ReplicatedStorage:WaitForChild("PrototypeNet") :: RemoteEvent
+local WorldConfig = require(ReplicatedStorage:WaitForChild("PrototypeWorldConfig"))
+local Art = WorldConfig.Art
 local camera = workspace.CurrentCamera
 
 type PlatformData = { Id: string, Left: number, Right: number, Top: number }
@@ -25,7 +27,14 @@ type PlayerSnapshot = {
 	hurt: boolean,
 	attacking: boolean,
 }
-type MonsterSnapshot = { x: number, y: number, hp: number, maxHp: number, flashUntil: number }
+type MonsterSnapshot = {
+	x: number,
+	y: number,
+	hp: number,
+	maxHp: number,
+	flashUntil: number,
+	attackUntil: number,
+}
 type WorldPacket = {
 	version: string,
 	bounds: { Left: number, Right: number },
@@ -35,18 +44,16 @@ type WorldPacket = {
 	monster: { name: string, maxHp: number },
 }
 type Snapshot = { players: { PlayerSnapshot }, monster: MonsterSnapshot, serverTime: number }
-type PlatformVisual = { data: PlatformData, root: Frame }
+type PlatformVisual = { data: PlatformData, root: Frame, image: ImageLabel }
 type LadderVisual = { data: LadderData, root: Frame, leftRail: Frame, rightRail: Frame, rungs: { Frame } }
-type BackgroundShape = {
-	gui: Frame,
+type BackgroundLayer = {
+	gui: ImageLabel,
 	worldX: number,
 	factor: number,
-	worldY: number,
 	worldWidth: number,
-	worldHeight: number,
-	color: Color3,
+	heightRatio: number,
+	centerYRatio: number,
 }
-type Star = { gui: Frame, xRatio: number, yRatio: number }
 
 local palette = {
 	ink = Color3.fromRGB(20, 29, 48),
@@ -117,6 +124,17 @@ local function makeFrame(parent: Instance, name: string, size: UDim2, color: Col
 	return object
 end
 
+local function makeImageLabel(parent: Instance, name: string, image: string)
+	local label = Instance.new("ImageLabel")
+	label.Name = name
+	label.Image = image
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 0
+	label.ScaleType = Enum.ScaleType.Stretch
+	label.Parent = parent
+	return label
+end
+
 local function makeLabel(parent: Instance, name: string, text: string, size: UDim2, color: Color3, fontSize: number)
 	local label = Instance.new("TextLabel")
 	label.Name = name
@@ -138,54 +156,32 @@ local function addCorner(object: GuiObject, radius: number)
 	corner.Parent = object
 end
 
-local function addPixel(parent: Instance, name: string, x: number, y: number, w: number, h: number, color: Color3)
-	local pixel = makeFrame(parent, name, UDim2.fromOffset(w, h), color)
-	pixel.Position = UDim2.fromOffset(x, y)
-	return pixel
-end
-
 local currentSnapshot: Snapshot? = nil
 local playerSprites: { [number]: any } = {}
 local platformVisuals: { PlatformVisual } = {}
 local ladderVisuals: { LadderVisual } = {}
-local backgroundShapes: { BackgroundShape } = {}
+local backgroundLayers: { BackgroundLayer } = {}
 local cameraX = -22
 local inputState = { left = false, right = false, up = false, down = false }
 local lastInputSent = ""
 local skillCooldownUntil = 0
 local periodicInputElapsed = 0
 
--- Three independently scrolling bands. The forms are temporary procedural art, not production sprites.
-for band, properties in ipairs({
-	{ name = "DistantRidge", factor = 0.16, y = 6.2, width = 17.5, height = 5.0, color = palette.far },
-	{ name = "PineHills", factor = 0.34, y = 3.5, width = 13.5, height = 3.7, color = palette.mid },
-	{ name = "LowCanopy", factor = 0.52, y = 1.0, width = 10.0, height = 2.4, color = palette.near },
+-- One image per depth band keeps the meadow style consistent while each band scrolls independently.
+for _, properties in ipairs({
+	{ name = "FarParallax", image = Art.Background.Far, factor = 0.12, heightRatio = 941 / 1672 },
+	{ name = "MidParallax", image = Art.Background.Mid, factor = 0.34, heightRatio = 941 / 1672 },
+	{ name = "NearParallax", image = Art.Background.Foreground, factor = 0.54, heightRatio = 941 / 1672 },
 }) do
-	for tile = -8, 8 do
-		local hill =
-			makeFrame(worldLayer, properties.name .. "_" .. tostring(tile), UDim2.fromOffset(1, 1), properties.color)
-		hill.AnchorPoint = Vector2.new(0.5, 0.5)
-		addCorner(hill, 100)
-		table.insert(backgroundShapes, {
-			gui = hill,
-			worldX = tile * 20 + (band % 2) * 7,
-			factor = properties.factor,
-			worldY = properties.y,
-			worldWidth = properties.width,
-			worldHeight = properties.height,
-			color = properties.color,
-		})
-	end
-end
-
-local stars: { Star } = {}
-math.randomseed(localPlayer.UserId % 2147483647)
-for index = 1, 30 do
-	local star = makeFrame(worldLayer, "SkyGlint_" .. tostring(index), UDim2.fromOffset(2, 2), palette.cream, 0.42)
-	table.insert(stars, {
-		gui = star,
-		xRatio = math.random(),
-		yRatio = math.random() * 0.28 + 0.08,
+	local layer = makeImageLabel(worldLayer, properties.name, properties.image)
+	layer.AnchorPoint = Vector2.new(0.5, 0.5)
+	table.insert(backgroundLayers, {
+		gui = layer,
+		worldX = 0,
+		factor = properties.factor,
+		worldWidth = 62,
+		heightRatio = properties.heightRatio,
+		centerYRatio = 0.5,
 	})
 end
 
@@ -195,24 +191,13 @@ local function makePlatformVisual(platform: PlatformData)
 	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
 	root.Parent = worldLayer
-
-	makeFrame(root, "Rock", UDim2.fromScale(1, 1), palette.stone)
-	local top = makeFrame(root, "MossCap", UDim2.new(1, 0, 0, 5), palette.grass)
-	top.Position = UDim2.fromOffset(0, 0)
-	local glint = makeFrame(root, "LightEdge", UDim2.new(1, 0, 0, 2), palette.grassLight, 0.04)
-	glint.Position = UDim2.fromOffset(0, 0)
-	for i = 1, 6 do
-		local width = 6 + (i % 3) * 3
-		local detail = makeFrame(
-			root,
-			"StoneMark_" .. tostring(i),
-			UDim2.fromOffset(width, 3),
-			if i % 2 == 0 then palette.stoneLight else palette.ink,
-			0.15
-		)
-		detail.Position = UDim2.new(i / 7, -width / 2, 0, 10 + (i % 2) * 3)
-	end
-	table.insert(platformVisuals, { data = platform, root = root })
+	local image = makeImageLabel(root, "TerrainSprite", Art.Platform.Image)
+	image.Size = UDim2.fromScale(1, 1)
+	image.ScaleType = Enum.ScaleType.Tile
+	image.ImageRectOffset = Art.Platform.SourceOffset
+	image.ImageRectSize = Art.Platform.SourceRectSize
+	image.TileSize = UDim2.fromOffset(249, 54)
+	table.insert(platformVisuals, { data = platform, root = root, image = image })
 end
 
 local function makeLadderVisual(ladder: LadderData)
@@ -245,7 +230,7 @@ end
 local function makePlayerSprite(userId: number, name: string)
 	local root = Instance.new("Frame")
 	root.Name = "Player_" .. tostring(userId)
-	root.Size = UDim2.fromOffset(44, 68)
+	root.Size = UDim2.fromOffset(96, 96)
 	root.AnchorPoint = Vector2.new(0.5, 1)
 	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
@@ -255,66 +240,34 @@ local function makePlayerSprite(userId: number, name: string)
 	scaleObject.Name = "SpriteScale"
 	scaleObject.Parent = root
 
-	local shadow = makeFrame(root, "Shadow", UDim2.fromOffset(38, 8), Color3.fromRGB(22, 36, 41), 0.36)
+	local shadow = makeFrame(root, "Shadow", UDim2.fromOffset(54, 10), Color3.fromRGB(22, 36, 41), 0.42)
 	shadow.AnchorPoint = Vector2.new(0.5, 0.5)
 	shadow.Position = UDim2.new(0.5, 0, 1, -1)
 	addCorner(shadow, 100)
 
-	local cape = addPixel(root, "CapeLayer", 8, 22, 28, 36, Color3.fromRGB(50, 98, 120))
-	local leftLeg = addPixel(root, "LeftLeg", 12, 45, 9, 17, Color3.fromRGB(54, 66, 92))
-	local rightLeg = addPixel(root, "RightLeg", 24, 45, 9, 17, Color3.fromRGB(64, 75, 101))
-	local leftBoot = addPixel(root, "LeftBoot", 10, 60, 12, 6, Color3.fromRGB(35, 43, 59))
-	local rightBoot = addPixel(root, "RightBoot", 23, 60, 12, 6, Color3.fromRGB(35, 43, 59))
-	local torso = addPixel(root, "TorsoLayer", 9, 23, 27, 25, Color3.fromRGB(73, 133, 151))
-	addPixel(root, "WaistLayer", 8, 40, 29, 7, palette.gold)
-	local arm = addPixel(root, "ArmLayer", 31, 28, 7, 15, Color3.fromRGB(232, 194, 149))
-	local head = addPixel(root, "HeadLayer", 13, 5, 21, 20, Color3.fromRGB(237, 196, 152))
-	local hair = addPixel(root, "HairLayer", 11, 2, 25, 11, Color3.fromRGB(53, 45, 54))
-	local eye = addPixel(root, "EyeLayer", 26, 14, 3, 3, Color3.fromRGB(29, 37, 48))
-	local hat = addPixel(root, "HeadgearLayer", 9, -2, 29, 9, palette.gold)
-	local hatBand = addPixel(root, "HeadgearBand", 10, 4, 27, 3, Color3.fromRGB(178, 113, 72))
-	local swordHandle = addPixel(root, "WeaponHandle", 36, 34, 4, 13, Color3.fromRGB(101, 62, 54))
-	local swordBlade = addPixel(root, "WeaponLayer", 35, 22, 6, 18, Color3.fromRGB(193, 220, 217))
-	swordBlade.Rotation = 12
-	local trim = addPixel(root, "WeaponGlint", 37, 24, 2, 12, Color3.fromRGB(246, 246, 213))
-	trim.Rotation = 12
+	local image = makeImageLabel(root, "CharacterSprite", Art.Character.Image)
+	image.AnchorPoint = Vector2.new(0.5, 1)
+	image.Position = UDim2.new(0.5, 0, 1, 0)
+	image.Size = UDim2.fromScale(1, 1)
+	image.ImageRectSize = Art.Character.CellSize
+	image.ZIndex = 2
 
-	local spriteStroke = Instance.new("UIStroke")
-	spriteStroke.Name = "HitFlash"
-	spriteStroke.Color = palette.hp
-	spriteStroke.Thickness = 2
-	spriteStroke.Transparency = 1
-	spriteStroke.Parent = torso
+	local weapon = makeImageLabel(root, "EquipmentWeapon", Art.Weapon.Image)
+	weapon.Size = UDim2.fromOffset(58, 58)
+	weapon.AnchorPoint = Vector2.new(0.04, 0.5)
+	weapon.Position = UDim2.new(0.58, 0, 0.67, 0)
+	weapon.ImageRectSize = Art.Weapon.CellSize
+	weapon.ZIndex = 3
 
 	local nameplate = addNameplate(root, name)
-	local paletteIndex = math.abs(userId % 3)
-	if paletteIndex == 1 then
-		torso.BackgroundColor3 = Color3.fromRGB(77, 133, 158)
-		cape.BackgroundColor3 = Color3.fromRGB(55, 96, 127)
-	elseif paletteIndex == 2 then
-		torso.BackgroundColor3 = Color3.fromRGB(159, 111, 82)
-		cape.BackgroundColor3 = Color3.fromRGB(112, 72, 67)
-	end
+	nameplate.ZIndex = 4
 
 	return {
 		root = root,
 		scale = scaleObject,
 		shadow = shadow,
-		leftLeg = leftLeg,
-		rightLeg = rightLeg,
-		leftBoot = leftBoot,
-		rightBoot = rightBoot,
-		torso = torso,
-		arm = arm,
-		head = head,
-		hair = hair,
-		eye = eye,
-		hat = hat,
-		hatBand = hatBand,
-		swordHandle = swordHandle,
-		swordBlade = swordBlade,
-		trim = trim,
-		stroke = spriteStroke,
+		image = image,
+		weapon = weapon,
 		nameplate = nameplate,
 	}
 end
@@ -322,7 +275,7 @@ end
 local function makeMonster()
 	local root = Instance.new("Frame")
 	root.Name = "Monster_Leafback"
-	root.Size = UDim2.fromOffset(52, 40)
+	root.Size = UDim2.fromOffset(84, 78)
 	root.AnchorPoint = Vector2.new(0.5, 1)
 	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
@@ -330,28 +283,17 @@ local function makeMonster()
 	local scaleObject = Instance.new("UIScale")
 	scaleObject.Name = "SpriteScale"
 	scaleObject.Parent = root
-	local body = makeFrame(root, "Body", UDim2.fromOffset(48, 30), Color3.fromRGB(130, 174, 111))
-	body.AnchorPoint = Vector2.new(0.5, 1)
-	body.Position = UDim2.new(0.5, 0, 1, -4)
-	addCorner(body, 14)
-	local underbelly = makeFrame(body, "Belly", UDim2.fromScale(0.62, 0.35), Color3.fromRGB(190, 202, 133), 0.04)
-	underbelly.AnchorPoint = Vector2.new(0.5, 1)
-	underbelly.Position = UDim2.new(0.5, 0, 1, -2)
-	addCorner(underbelly, 8)
-	local eyeLeft = makeFrame(body, "EyeLeft", UDim2.fromOffset(4, 6), Color3.fromRGB(38, 49, 51))
-	eyeLeft.Position = UDim2.fromScale(0.31, 0.32)
-	local eyeRight = makeFrame(body, "EyeRight", UDim2.fromOffset(4, 6), Color3.fromRGB(38, 49, 51))
-	eyeRight.Position = UDim2.fromScale(0.61, 0.32)
-	local leaf = makeFrame(root, "Leaf", UDim2.fromOffset(19, 8), palette.grassLight)
-	leaf.AnchorPoint = Vector2.new(0.5, 1)
-	leaf.Position = UDim2.new(0.5, 0, 0, 8)
-	leaf.Rotation = -9
-	addCorner(leaf, 8)
+	local image = makeImageLabel(root, "MonsterSprite", Art.Monster.Image)
+	image.AnchorPoint = Vector2.new(0.5, 1)
+	image.Position = UDim2.new(0.5, 0, 1, 0)
+	image.Size = UDim2.fromScale(1, 1)
+	image.ImageRectSize = Art.Monster.CellSize
+	image.ZIndex = 2
 	local hpBack = makeFrame(root, "HealthBack", UDim2.fromOffset(56, 5), palette.hpBack)
 	hpBack.AnchorPoint = Vector2.new(0.5, 1)
-	hpBack.Position = UDim2.new(0.5, 0, 0, -2)
+	hpBack.Position = UDim2.new(0.5, 0, 0, -3)
 	local hpFill = makeFrame(hpBack, "Health", UDim2.fromScale(1, 1), palette.hp)
-	return { root = root, scale = scaleObject, body = body, hpBack = hpBack, hpFill = hpFill }
+	return { root = root, scale = scaleObject, image = image, hpBack = hpBack, hpFill = hpFill }
 end
 
 local monsterSprite = makeMonster()
@@ -665,8 +607,8 @@ local function hitFlash(userId: number)
 	if not sprite then
 		return
 	end
-	sprite.stroke.Transparency = 0.05
-	local tween = TweenService:Create(sprite.stroke, TweenInfo.new(0.16), { Transparency = 1 })
+	sprite.image.ImageColor3 = palette.hp
+	local tween = TweenService:Create(sprite.image, TweenInfo.new(0.16), { ImageColor3 = Color3.new(1, 1, 1) })
 	tween:Play()
 end
 
@@ -718,26 +660,23 @@ local function projectY(worldY: number, scale: number, viewportHeight: number)
 end
 
 local function updateWorldVisuals(scale: number, viewport: Vector2)
-	for _, shape in ipairs(backgroundShapes) do
-		local width = shape.worldWidth * scale
-		local height = shape.worldHeight * scale
-		shape.gui.Size = UDim2.fromOffset(width, height)
-		shape.gui.BackgroundColor3 = shape.color
-		shape.gui.Position = UDim2.fromOffset(
-			projectX(shape.worldX, scale, viewport.X, shape.factor),
-			projectY(shape.worldY, scale, viewport.Y)
+	for _, layer in ipairs(backgroundLayers) do
+		local width = layer.worldWidth * scale
+		local height = width * layer.heightRatio
+		layer.gui.Size = UDim2.fromOffset(width, height)
+		layer.gui.Position = UDim2.fromOffset(
+			projectX(layer.worldX, scale, viewport.X, layer.factor),
+			viewport.Y * layer.centerYRatio
 		)
-	end
-	for _, star in ipairs(stars) do
-		star.gui.Position = UDim2.fromOffset(star.xRatio * viewport.X, star.yRatio * viewport.Y)
 	end
 	for _, visual in ipairs(platformVisuals) do
 		local platform = visual.data
 		local width = (platform.Right - platform.Left) * scale
-		local height = math.max(15, scale * 0.52)
+		local height = math.max(24, scale * Art.Platform.VisualHeightInWorld)
 		visual.root.Size = UDim2.fromOffset(width, height)
 		visual.root.Position =
 			UDim2.fromOffset(projectX(platform.Left, scale, viewport.X), projectY(platform.Top, scale, viewport.Y))
+		visual.image.TileSize = UDim2.fromOffset(height * Art.Platform.TileAspect, height)
 	end
 	for _, visual in ipairs(ladderVisuals) do
 		local ladder = visual.data
@@ -769,53 +708,110 @@ local function updateSprite(
 	local motionScale = math.clamp(scale / 31, 0.72, 1.22)
 	sprite.scale.Scale = motionScale
 	local bob = 0
-	local stride = 0
 	if state.action == "idle" then
 		bob = math.sin(now * 2.4 + state.userId) * 1.2
 	elseif state.action == "move" then
 		bob = math.abs(math.sin(now * 10 + state.userId)) * 3
-		stride = math.sin(now * 10 + state.userId) * 4
 	elseif state.action == "jump" then
 		bob = -2
+	elseif state.action == "fall" then
+		bob = 1
 	elseif state.action == "attack" then
 		bob = -1
-	elseif state.action == "climb" then
+	elseif state.action == "climb_up" or state.action == "climb_down" then
 		bob = math.sin(now * 8 + state.userId) * 2
 	end
 	sprite.root.Position = UDim2.fromOffset(screenX, screenY - bob * motionScale)
 	sprite.nameplate.Text = state.name
-	sprite.hat.Visible = state.equipped == 1
-	sprite.hatBand.Visible = state.equipped == 1
-	sprite.leftLeg.Position = UDim2.fromOffset(12, 45 + stride)
-	sprite.rightLeg.Position = UDim2.fromOffset(24, 45 - stride)
-	sprite.leftBoot.Position = UDim2.fromOffset(10, 60 + stride)
-	sprite.rightBoot.Position = UDim2.fromOffset(23, 60 - stride)
-	sprite.eye.Position = UDim2.fromOffset(if state.facing >= 0 then 26 else 16, 14)
-	local weaponX = if state.facing >= 0 then 35 else 3
-	sprite.swordHandle.Position = UDim2.fromOffset(weaponX, if state.action == "jump" then 27 else 34)
-	sprite.swordBlade.Position = UDim2.fromOffset(weaponX - 1, if state.action == "jump" then 15 else 22)
-	sprite.trim.Position = UDim2.fromOffset(weaponX + 1, if state.action == "jump" then 17 else 24)
-	sprite.swordBlade.Rotation = if state.attacking
-		then (if state.facing >= 0 then -38 else 38)
-		else (if state.facing >= 0 then 12 else -12)
-	sprite.trim.Rotation = sprite.swordBlade.Rotation
+
+	local row = if state.facing >= 0 then 0 else 1
+	local atlas = Art.Character
+	local frame = Art.Character.Frames.Idle
+	if state.action == "move" then
+		frame = Art.Character.Frames.Run
+	elseif state.action == "attack" then
+		frame = Art.Character.Frames.Attack
+	elseif state.action == "hit" then
+		frame = Art.Character.Frames.Hit
+	elseif state.action == "jump" then
+		atlas = Art.Traversal
+		frame = Art.Traversal.Frames.Jump
+	elseif state.action == "fall" then
+		atlas = Art.Traversal
+		frame = Art.Traversal.Frames.Fall
+	elseif state.action == "climb_down" then
+		atlas = Art.Traversal
+		frame = Art.Traversal.Frames.ClimbDown
+	elseif state.action == "climb_up" then
+		atlas = Art.Traversal
+		frame = Art.Traversal.Frames.ClimbUp
+	elseif state.action == "climb_idle" or state.action == "climb" then
+		atlas = Art.Traversal
+		frame = Art.Traversal.Frames.ClimbUp
+	end
+	local cellSize = atlas.CellSize
+	local facingRow = if atlas == Art.Character then row else 0
+	sprite.image.Image = atlas.Image
+	sprite.image.ImageRectSize = cellSize
+	sprite.image.ImageRectOffset = Vector2.new(frame.X * cellSize.X, (frame.Y + facingRow) * cellSize.Y)
+	sprite.image.ImageColor3 = if state.hurt then Color3.fromRGB(255, 178, 178) else Color3.new(1, 1, 1)
+
+	local equipmentColumn = if state.equipped == 1 then 1 else 0
+	local equipmentRow = if state.facing >= 0 then 0 else 1
+	sprite.weapon.ImageRectOffset = Vector2.new(
+		equipmentColumn * Art.Weapon.CellSize.X,
+		equipmentRow * Art.Weapon.CellSize.Y
+	)
+	sprite.weapon.Visible = state.action ~= "attack"
+	if state.facing >= 0 then
+		sprite.weapon.AnchorPoint = Vector2.new(0.04, 0.5)
+		sprite.weapon.Position = UDim2.new(0.58, 0, 0.67, 0)
+	else
+		sprite.weapon.AnchorPoint = Vector2.new(0.96, 0.5)
+		sprite.weapon.Position = UDim2.new(0.42, 0, 0.67, 0)
+	end
 end
 
-local function updateMonster(snapshot: Snapshot, scale: number, viewport: Vector2)
+local previousMonsterX: number? = nil
+local previousMonsterHp = 0
+local monsterDefeatedAt = 0
+
+local function updateMonster(snapshot: Snapshot, scale: number, viewport: Vector2, now: number)
 	if not snapshot or not snapshot.monster then
 		monsterSprite.root.Visible = false
 		return
 	end
 	local mob = snapshot.monster
-	monsterSprite.root.Visible = mob.hp > 0
+	if previousMonsterHp > 0 and mob.hp <= 0 then
+		monsterDefeatedAt = now
+	end
+	previousMonsterHp = mob.hp
+	local isDefeated = mob.hp <= 0
+	monsterSprite.root.Visible = not isDefeated or now - monsterDefeatedAt < 1.8
 	monsterSprite.root.Position =
 		UDim2.fromOffset(projectX(mob.x, scale, viewport.X), projectY(mob.y, scale, viewport.Y))
-	monsterSprite.root.Size = UDim2.fromOffset(52, 40)
+	monsterSprite.root.Size = UDim2.fromOffset(84, 78)
 	monsterSprite.scale.Scale = math.clamp(scale / 31, 0.72, 1.22)
 	monsterSprite.hpFill.Size = UDim2.fromScale(math.clamp(mob.hp / math.max(1, mob.maxHp), 0, 1), 1)
-	monsterSprite.body.BackgroundColor3 = if mob.flashUntil > workspace:GetServerTimeNow()
-		then palette.cream
-		else Color3.fromRGB(130, 174, 111)
+	local frame = Art.Monster.Frames.Idle
+	if isDefeated then
+		frame = Art.Monster.Frames.Defeat
+	elseif mob.flashUntil > workspace:GetServerTimeNow() then
+		frame = Art.Monster.Frames.Hit
+	elseif mob.attackUntil > workspace:GetServerTimeNow() then
+		frame = Art.Monster.Frames.Attack
+	elseif previousMonsterX and math.abs(mob.x - previousMonsterX) > 0.025 then
+		frame = Art.Monster.Frames.Move
+	end
+	previousMonsterX = mob.x
+	monsterSprite.image.ImageRectOffset = Vector2.new(
+		frame.X * Art.Monster.CellSize.X,
+		frame.Y * Art.Monster.CellSize.Y
+	)
+	monsterSprite.image.ImageColor3 = if mob.flashUntil > workspace:GetServerTimeNow()
+		then Color3.fromRGB(255, 238, 194)
+		else Color3.new(1, 1, 1)
+	monsterSprite.hpBack.Visible = not isDefeated
 end
 
 local function updateHud(localState: PlayerSnapshot?, snapshot: Snapshot, now: number)
@@ -861,10 +857,9 @@ RunService.RenderStepped:Connect(function(dt)
 			local screenY = projectY(state.y, scale, viewport.Y)
 			sprite.root.Visible = screenX > -100 and screenX < viewport.X + 100
 			updateSprite(sprite, state, screenX, screenY, scale, now)
-			sprite.stroke.Transparency = if state.hurt then 0.05 else 1
 		end
 	end
-	updateMonster(currentSnapshot, scale, viewport)
+	updateMonster(currentSnapshot, scale, viewport, now)
 	updateHud(localState, currentSnapshot, now)
 	periodicInputElapsed += dt
 	if periodicInputElapsed >= 0.18 then

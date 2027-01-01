@@ -39,6 +39,55 @@ local Config = {
 		AttackCooldown = 1.4,
 		AttackDamage = 7,
 	},
+	Art = {
+		Character = {
+			Image = "rbxassetid://115252094729058",
+			CellSize = Vector2.new(256, 256),
+			Frames = {
+				Idle = Vector2.new(0, 0),
+				Run = Vector2.new(1, 0),
+				Attack = Vector2.new(2, 0),
+				Hit = Vector2.new(3, 0),
+			},
+		},
+		Traversal = {
+			Image = "rbxassetid://130308330109600",
+			CellSize = Vector2.new(512, 512),
+			Frames = {
+				Jump = Vector2.new(0, 0),
+				Fall = Vector2.new(1, 0),
+				ClimbUp = Vector2.new(0, 1),
+				ClimbDown = Vector2.new(1, 1),
+			},
+		},
+		Monster = {
+			Image = "rbxassetid://113466496880798",
+			CellSize = Vector2.new(341, 341),
+			Frames = {
+				Idle = Vector2.new(0, 0),
+				Move = Vector2.new(1, 0),
+				Attack = Vector2.new(2, 0),
+				Hit = Vector2.new(0, 1),
+				Defeat = Vector2.new(1, 1),
+			},
+		},
+		Weapon = {
+			Image = "rbxassetid://122307006309017",
+			CellSize = Vector2.new(512, 512),
+		},
+		Background = {
+			Far = "rbxassetid://113099392481980",
+			Mid = "rbxassetid://79361414297135",
+			Foreground = "rbxassetid://135516847764749",
+		},
+		Platform = {
+			Image = "rbxassetid://130539791420652",
+			SourceOffset = Vector2.new(0, 74),
+			SourceRectSize = Vector2.new(1024, 222),
+			TileAspect = 1024 / 222,
+			VisualHeightInWorld = 1.45,
+		},
+	},
 }
 
 return Config

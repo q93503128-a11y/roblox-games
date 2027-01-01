@@ -41,6 +41,7 @@ local monster = {
 	hp = Config.Monster.MaxHealth,
 	maxHp = Config.Monster.MaxHealth,
 	flashUntil = 0,
+	attackUntil = 0,
 	nextAttackAt = 0,
 	respawnAt = 0,
 }
@@ -90,6 +91,7 @@ local function snapshot()
 			hp = monster.hp,
 			maxHp = monster.maxHp,
 			flashUntil = monster.flashUntil,
+			attackUntil = monster.attackUntil,
 		},
 		serverTime = workspace:GetServerTimeNow(),
 	}
@@ -229,6 +231,7 @@ local function updatePlayer(player: Player, state, dt: number, now: number)
 		and now >= state.nextMonsterHitAt
 	then
 		state.nextMonsterHitAt = now + Config.Monster.AttackCooldown
+		monster.attackUntil = workspace:GetServerTimeNow() + 0.24
 		state.hp = math.max(0, state.hp - Config.Monster.AttackDamage)
 		state.hitUntil = now + 0.18
 		if state.hp == 0 then
