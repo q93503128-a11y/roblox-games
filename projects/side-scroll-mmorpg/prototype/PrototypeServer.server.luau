@@ -176,7 +176,7 @@ local function inventoryPacket(state)
 				kind = definition.kind,
 				quantity = quantity,
 				equipped = state.weaponId == id,
-				upgrade = if state.weaponId == id then state.weaponUpgrade else 0,
+				upgrade = if id == "weapon_practice" then state.practiceUpgrade else 0,
 			})
 		end
 	end
@@ -209,7 +209,7 @@ local function playerPacket(player: Player, state)
 		facing = state.facing,
 		action = state.action,
 		weaponId = state.weaponId,
-		weaponColumn = if weapon then (weapon.artColumn or 0) + state.weaponUpgrade else -1,
+		weaponColumn = if not weapon then -1 elseif state.weaponId == "weapon_practice" then state.practiceUpgrade else weapon.artColumn,
 		hurt = state.hitUntil > os.clock(),
 		attacking = state.attackUntil > os.clock(),
 		quest = questPacket(state),
@@ -303,7 +303,7 @@ local function createState(player: Player)
 		facing = 1,
 		action = "idle",
 		weaponId = nil,
-		weaponUpgrade = 0,
+		practiceUpgrade = 0,
 		inventory = { potion_basic = 2 },
 		q1Accepted = false,
 		q1Kills = 0,
@@ -319,11 +319,8 @@ local function createState(player: Player)
 		dropTimer = 0,
 		hitUntil = 0,
 		invulnerableUntil = 0,
-		nextAttackAt = 0,
+		readyAt = {},
 		attackUntil = 0,
-		nextSkillAt = 0,
-		nextArcAt = 0,
-		nextDodgeAt = 0,
 		nextJumpAt = 0,
 		lastInputAt = 0,
 		respawnAt = 0,
@@ -452,7 +449,7 @@ local function equippedAttack(state)
 	if not definition then
 		return 10
 	end
-	return definition.attack + (if state.weaponId == "weapon_practice" then state.weaponUpgrade * 5 else 0)
+	return definition.attack + (if state.weaponId == "weapon_practice" then state.practiceUpgrade * 5 else 0)
 end
 
 local function damageTargets(player: Player, state, amount: number, range: number, areaAttack: boolean?)
@@ -475,19 +472,7 @@ local function damageTargets(player: Player, state, amount: number, range: numbe
 end
 
 local function nearestInteractable(state)
-	local region = Config.Regions[state.region]
-	local best = nil
-	local bestDistance = 4.2
-	for _, target in ipairs(region.Interactables) do
-		local dx = target.X - state.x
-		local dy = math.abs(target.Y - state.y)
-		local distance = math.sqrt(dx * dx + dy * dy)
-		if dy <= 2 and distance <= bestDistance then
-			best = target
-			bestDistance = distance
-		end
-	end
-	return best
+	return Config.nearest(state.region, state.x, state.y)
 end
 
 local function interact(player: Player, state)
@@ -548,7 +533,7 @@ remote.OnServerEvent:Connect(function(player: Player, action: any, payload: any)
 		remote:FireClient(player, "Init", worldPacket(state.region))
 		sendSnapshot(player, state)
 	elseif action == "Input" and type(payload) == "table" then
-		if now - state.lastInputAt < 0.015 then
+		if now - state.lastInputAt < 0.015 and (payload.left or payload.right or payload.up or payload.down) then
 			return
 		end
 		state.lastInputAt = now
@@ -556,6 +541,8 @@ remote.OnServerEvent:Connect(function(player: Player, action: any, payload: any)
 		state.input.right = payload.right == true
 		state.input.up = payload.up == true
 		state.input.down = payload.down == true
+	elseif state.respawnAt > 0 or state.hp <= 0 then
+		return
 	elseif action == "Jump" then
 		if now < state.nextJumpAt then
 			return
@@ -564,11 +551,12 @@ remote.OnServerEvent:Connect(function(player: Player, action: any, payload: any)
 		if state.onLadder then
 			state.onLadder = false
 			state.ladderId = nil
+			state.ladderLockUntil = now + 0.35
 			state.vy = Config.Movement.JumpSpeed * 0.72
 			state.grounded = false
 		elseif state.grounded and state.input.down then
 			local platform = Simulation.platformAt(Config, state.x, state.y, state.region)
-			if platform then
+			if platform and platform.Drop then
 				state.dropPlatformId = platform.Id
 				state.dropTimer = 0.48
 				state.y -= 0.18
@@ -579,39 +567,30 @@ remote.OnServerEvent:Connect(function(player: Player, action: any, payload: any)
 			state.vy = Config.Movement.JumpSpeed
 			state.grounded = false
 		end
-	elseif action == "Attack" then
-		if now >= state.nextAttackAt then
-			state.nextAttackAt = now + 0.42
-			state.attackUntil = now + 0.22
-			damageTargets(player, state, equippedAttack(state), 4.8)
+	elseif Config.Actions[action] then
+		local move = Config.Actions[action]
+		if now < (state.readyAt[action] or 0) then
+			return
 		end
-	elseif action == "Skill" then
-		if now >= state.nextSkillAt and state.mp >= 18 then
-			state.nextSkillAt = now + 3.4
-			state.mp -= 18
-			state.attackUntil = now + 0.28
-			damageTargets(player, state, equippedAttack(state) + 18, 6.2)
+		if state.mp < move.Cost then
+			sendNotice(player, "MP가 부족합니다", "hint")
+			return
+		end
+		state.readyAt[action] = now + move.Cooldown
+		state.mp -= move.Cost
+		if action == "Dodge" then
+			local bounds = Config.Regions[state.region].Bounds
+			state.onLadder = false
+			state.ladderId = nil
+			state.x = math.clamp(state.x + state.facing * move.Distance, bounds.Left, bounds.Right)
+			state.invulnerableUntil = now + move.Grace
 		else
-			sendNotice(player, "MP 또는 기술 재사용 대기시간을 확인하세요", "hint")
+			state.attackUntil = now + move.Duration
+			damageTargets(player, state, equippedAttack(state) + move.Bonus, move.Range, action == "Arc")
 		end
-	elseif action == "Arc" then
-		if now >= state.nextArcAt and state.mp >= 30 then
-			state.nextArcAt = now + 7
-			state.mp -= 30
-			state.attackUntil = now + 0.35
-			damageTargets(player, state, equippedAttack(state) + 8, 7.4, true)
-		else
-			sendNotice(player, "MP 또는 기술 재사용 대기시간을 확인하세요", "hint")
-		end
-	elseif action == "Dodge" then
-		if now >= state.nextDodgeAt then
-			state.nextDodgeAt = now + 5
-			local region = Config.Regions[state.region]
-			state.x = math.clamp(state.x + state.facing * 4.3, region.Bounds.Left, region.Bounds.Right)
-			state.invulnerableUntil = now + 0.68
-			state.attackUntil = now + 0.18
-			state.action = "move"
-		end
+		remote:FireClient(player, "ActionUsed", {
+			action = action, facing = state.facing, readyAt = workspace:GetServerTimeNow() + move.Cooldown,
+		})
 	elseif action == "Interact" then
 		interact(player, state)
 	elseif action == "OpenInventory" then
@@ -620,7 +599,6 @@ remote.OnServerEvent:Connect(function(player: Player, action: any, payload: any)
 		local definition = itemDefs[payload.id]
 		if definition and definition.kind == "weapon" and (state.inventory[payload.id] or 0) > 0 then
 			state.weaponId = payload.id
-			state.weaponUpgrade = if payload.id == "weapon_practice" then state.weaponUpgrade else 0
 			sendNotice(player, definition.name .. " 장착", "equip")
 		end
 	elseif action == "UsePotion" then
@@ -649,14 +627,14 @@ remote.OnServerEvent:Connect(function(player: Player, action: any, payload: any)
 			sendNotice(player, "대장장이 가까이에서 이용하세요", "hint")
 		elseif (state.inventory.weapon_practice or 0) <= 0 then
 			sendNotice(player, "강화할 수련 장검이 없습니다", "hint")
-		elseif state.weaponUpgrade >= 1 then
+		elseif state.practiceUpgrade >= 1 then
 			sendNotice(player, "수련 장검은 이미 최대 강화입니다", "hint")
 		elseif state.gold < cost.UpgradeGoldCost or (state.inventory.forest_shard or 0) < cost.UpgradeShardCost then
 			sendNotice(player, string.format("강화에는 %d Gold와 숲의 파편 1개가 필요합니다", cost.UpgradeGoldCost), "hint")
 		else
 			state.gold -= cost.UpgradeGoldCost
 			addItem(state, "forest_shard", -cost.UpgradeShardCost)
-			state.weaponUpgrade = 1
+			state.practiceUpgrade = 1
 			sendNotice(player, "수련 장검 +1 강화 성공", "reward")
 		end
 	end
@@ -668,6 +646,7 @@ local function damagePlayer(player: Player, state, amount: number, sourceId: str
 		return
 	end
 	state.hp = math.max(0, state.hp - amount)
+	state.invulnerableUntil = now + 0.75
 	state.hitUntil = now + 0.22
 	state.action = if state.hp <= 0 then "dead" else "hit"
 	if state.hp <= 0 then
@@ -741,7 +720,9 @@ local function updatePlayer(player: Player, state, dt: number, now: number)
 	end
 	state.mp = math.min(state.maxMp, state.mp + dt * 1.2)
 	updateEnemyAttacks(player, state, now)
-	if state.hitUntil > now then
+	if state.respawnAt > 0 then
+		return
+	elseif state.hitUntil > now then
 		state.action = "hit"
 	elseif state.attackUntil > now then
 		state.action = "attack"

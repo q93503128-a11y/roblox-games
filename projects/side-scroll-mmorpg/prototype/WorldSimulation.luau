@@ -25,7 +25,7 @@ end
 function Simulation.findLadder(config, x, y, regionName)
 	local region = regionConfig(config, regionName)
 	for _, ladder in ipairs(region.Ladders) do
-		if math.abs(x - ladder.X) <= 0.9 and y >= ladder.Low - 0.35 and y <= ladder.High + 0.35 then
+		if math.abs(x - ladder.X) <= 1.15 and y >= ladder.Low - 0.35 and y <= ladder.High + 0.35 then
 			return ladder
 		end
 	end
@@ -74,7 +74,10 @@ function Simulation.step(config, state, dt, now)
 	end
 
 	local ladder = Simulation.findLadder(config, state.x, state.y, state.region)
-	if vertical ~= 0 and ladder and state.dropTimer <= 0 then
+	local canClimb = ladder and ((vertical > 0 and state.y < ladder.High) or (vertical < 0 and state.y > ladder.Low))
+	if ladder and canClimb and state.dropTimer <= 0 and now >= (state.ladderLockUntil or 0) then
+		state.x = ladder.X
+		state.vx = 0
 		state.onLadder = true
 		state.ladderId = ladder.Id
 		state.grounded = false
@@ -87,7 +90,7 @@ function Simulation.step(config, state, dt, now)
 		end
 	elseif state.onLadder and horizontal == 0 and vertical == 0 then
 		state.vy = 0
-	elseif state.onLadder and horizontal ~= 0 then
+	elseif state.onLadder then
 		state.onLadder = false
 		state.ladderId = nil
 	else

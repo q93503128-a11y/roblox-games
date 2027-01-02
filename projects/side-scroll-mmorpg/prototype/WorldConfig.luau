@@ -1,15 +1,14 @@
--- Named 2D anchors and measured graybox geometry for the disposable P0 slice.
+-- Solbaram. Shared map geometry, art and action definitions.
 -- Coordinates use studs on a flat XY plane; Y is feet height.
 local Config = {
-	Version = "p0-graybox-2026-12-31",
 	Bounds = {
-		Left = -34,
-		Right = 34,
+		Left = -32,
+		Right = 32,
 	},
 	Platforms = {
-		{ Id = "LOWER_MEADOW", Left = -32, Right = 14, Top = 0 },
-		{ Id = "MIDDLE_RIDGE", Left = 1, Right = 31, Top = 6 },
-		{ Id = "UPPER_LEDGE", Left = -31, Right = -5, Top = 12 },
+		{ Id = "LOWER_MEADOW", Left = -32, Right = 32, Top = 0 },
+		{ Id = "MIDDLE_RIDGE", Left = -12, Right = 31, Top = 6, Drop = true },
+		{ Id = "UPPER_LEDGE", Left = -31, Right = 0, Top = 12, Drop = true },
 	},
 	Ladders = {
 		{ Id = "LOWER_VINE", X = 8, Low = 0, High = 6 },
@@ -21,23 +20,21 @@ local Config = {
 		LowerLadderTop = { X = 8, Y = 6 },
 		UpperLadderFoot = { X = -8, Y = 6 },
 		UpperLadderTop = { X = -8, Y = 12 },
-		MonsterSpawn = { X = 10, Y = 0 },
+		MonsterSpawn = { X = -13, Y = 0 },
 	},
 	Movement = {
 		Speed = 10,
 		Gravity = 54,
 		JumpSpeed = 27,
-		ClimbSpeed = 5.5,
+		ClimbSpeed = 7.5,
 		BodyHalfWidth = 0.42,
 	},
-	Monster = {
-		Name = "잎등이",
-		MaxHealth = 60,
-		PatrolRadius = 2.4,
-		PatrolSpeed = 0.7,
-		AttackRange = 3.2,
-		AttackCooldown = 1.4,
-		AttackDamage = 7,
+	InteractRange = 3.8,
+	Actions = {
+		Attack = { Cooldown = 0.42, Cost = 0, Range = 4.8, Bonus = 0, Duration = 0.22 },
+		Skill = { Cooldown = 3.4, Cost = 18, Range = 6.2, Bonus = 18, Duration = 0.28 },
+		Arc = { Cooldown = 7, Cost = 30, Range = 7.4, Bonus = 8, Duration = 0.35 },
+		Dodge = { Cooldown = 5, Cost = 0, Distance = 4.3, Grace = 0.68 },
 	},
 	Art = {
 		Character = {
@@ -86,28 +83,21 @@ local Config = {
 			Mid = "rbxassetid://79361414297135",
 			Foreground = "rbxassetid://135516847764749",
 		},
-		Platform = {
-			Image = "rbxassetid://130539791420652",
-			SourceOffset = Vector2.new(0, 74),
-			SourceRectSize = Vector2.new(1024, 222),
-			TileAspect = 1024 / 222,
-			VisualHeightInWorld = 1.45,
-		},
 	},
 }
 
 Config.Regions = {
 	Village = {
 		Name = "솔바람 마을",
-		Bounds = { Left = -32, Right = 32 },
-		Platforms = { { Id = "VILLAGE_SQUARE", Left = -32, Right = 32, Top = 0 } },
+		Bounds = { Left = -24, Right = 24 },
+		Platforms = { { Id = "VILLAGE_SQUARE", Left = -24, Right = 24, Top = 0 } },
 		Ladders = {},
-		Spawn = { X = -25, Y = 0 },
+		Spawn = { X = -17, Y = 0 },
 		Interactables = {
-			{ Id = "Guide", X = -15, Y = 0, Label = "안내자", Icon = "?" },
+			{ Id = "Guide", X = -14, Y = 0, Label = "안내자", Icon = "?" },
 			{ Id = "Quartermaster", X = -3, Y = 0, Label = "보급 상점", Icon = "상점" },
-			{ Id = "Smith", X = 9, Y = 0, Label = "장비 강화", Icon = "강화" },
-			{ Id = "FieldGate", X = 23, Y = 0, Label = "사냥터 포탈", Icon = "포탈" },
+			{ Id = "Smith", X = 7, Y = 0, Label = "장비 강화", Icon = "강화" },
+			{ Id = "FieldGate", X = 18, Y = 0, Label = "솔바람 들판", Icon = "포탈" },
 		},
 	},
 	Field = {
@@ -115,9 +105,9 @@ Config.Regions = {
 		Bounds = Config.Bounds,
 		Platforms = Config.Platforms,
 		Ladders = Config.Ladders,
-		Spawn = { X = -22, Y = 0 },
+		Spawn = Config.Anchors.PlayerSpawn,
 		Interactables = {
-			{ Id = "FieldReturn", X = -30, Y = 0, Label = "마을 귀환", Icon = "포탈" },
+			{ Id = "FieldReturn", X = -28, Y = 0, Label = "마을 귀환", Icon = "포탈" },
 			{ Id = "BossGate", X = 27, Y = 6, Label = "숲 수호자", Icon = "보스" },
 		},
 	},
@@ -133,75 +123,27 @@ Config.Regions = {
 	},
 }
 
+-- Each spawn owns its own patrol and respawn clock. A player can hunt on the move.
+local function spawn(id, kind, x, y)
+	local leaf = kind == "leafback"
+	return {
+		Id = id, Kind = kind, Name = if leaf then "잎등이" else "이끼벌레",
+		Region = "Field", X = x, Y = y, MaxHealth = if leaf then 60 else 84,
+		AttackDamage = if leaf then 7 else 9, AttackRange = if leaf then 2.1 else 4.6,
+		AttackCooldown = if leaf then 1.6 else 2.6,
+		PatrolRadius = 1.4, PatrolSpeed = if leaf then 0.9 else 0.55,
+		Xp = if leaf then 24 else 32, Gold = if leaf then 3 else 5, RespawnDelay = 7,
+	}
+end
+
 Config.Enemies = {
-	{
-		Id = "leafback_lower",
-		Kind = "leafback",
-		Name = "잎등이",
-		Region = "Field",
-		X = 10,
-		Y = 0,
-		MaxHealth = 60,
-		AttackDamage = 7,
-		AttackRange = 3.2,
-		AttackCooldown = 1.4,
-		PatrolRadius = 2.4,
-		PatrolSpeed = 0.7,
-		Xp = 24,
-		Gold = 3,
-		RespawnDelay = 3.2,
-	},
-	{
-		Id = "moss_middle_a",
-		Kind = "moss",
-		Name = "이끼벌레",
-		Region = "Field",
-		X = 21,
-		Y = 6,
-		MaxHealth = 84,
-		AttackDamage = 9,
-		AttackRange = 5.0,
-		AttackCooldown = 2.2,
-		PatrolRadius = 2.0,
-		PatrolSpeed = 0.45,
-		Xp = 32,
-		Gold = 5,
-		RespawnDelay = 5.0,
-	},
-	{
-		Id = "moss_middle_b",
-		Kind = "moss",
-		Name = "이끼벌레",
-		Region = "Field",
-		X = 25,
-		Y = 6,
-		MaxHealth = 84,
-		AttackDamage = 9,
-		AttackRange = 5.0,
-		AttackCooldown = 2.2,
-		PatrolRadius = 1.8,
-		PatrolSpeed = 0.5,
-		Xp = 32,
-		Gold = 5,
-		RespawnDelay = 5.0,
-	},
-	{
-		Id = "moss_upper",
-		Kind = "moss",
-		Name = "이끼벌레",
-		Region = "Field",
-		X = -20,
-		Y = 12,
-		MaxHealth = 84,
-		AttackDamage = 9,
-		AttackRange = 5.0,
-		AttackCooldown = 2.2,
-		PatrolRadius = 2.1,
-		PatrolSpeed = 0.42,
-		Xp = 32,
-		Gold = 5,
-		RespawnDelay = 5.0,
-	},
+	spawn("leafback_lower", "leafback", Config.Anchors.MonsterSpawn.X, 0),
+	spawn("leafback_grove", "leafback", -6, 0),
+	spawn("leafback_vine", "leafback", 1, 0),
+	spawn("moss_middle_a", "moss", 14, 6),
+	spawn("moss_middle_b", "moss", 20, 6),
+	spawn("moss_upper", "moss", -15, 12),
+	spawn("moss_upper_b", "moss", -22, 12),
 }
 
 Config.Boss = {
@@ -232,5 +174,18 @@ Config.Progression = {
 	UpgradeGoldCost = 20,
 	UpgradeShardCost = 1,
 }
+
+-- Both the prompt and the server resolve the same target, including the floor check.
+function Config.nearest(regionName, x, y)
+	local closest, distance = nil, Config.InteractRange
+	for _, target in ipairs(Config.Regions[regionName].Interactables) do
+		local dx, dy = x - target.X, y - target.Y
+		local d = math.sqrt(dx * dx + dy * dy)
+		if math.abs(dy) <= 2 and d <= distance then
+			closest, distance = target, d
+		end
+	end
+	return closest
+end
 
 return Config

@@ -10,7 +10,7 @@ local localPlayer = Players.LocalPlayer
 local remote = ReplicatedStorage:WaitForChild("PrototypeNet") :: RemoteEvent
 local WorldConfig = require(ReplicatedStorage:WaitForChild("PrototypeWorldConfig"))
 local Art = WorldConfig.Art
-local camera = workspace.CurrentCamera
+local Sprites = require(ReplicatedStorage:WaitForChild("SolbaramSprites"))
 
 type PlatformData = { Id: string, Left: number, Right: number, Top: number }
 type LadderData = { Id: string, X: number, Low: number, High: number }
@@ -61,7 +61,7 @@ type WorldPacket = {
 }
 type Snapshot = { region: string, players: { PlayerSnapshot }, enemies: { EnemySnapshot }, serverTime: number }
 type PlatformVisual = { data: PlatformData, root: Frame, image: ImageLabel }
-type LadderVisual = { data: LadderData, root: Frame, leftRail: Frame, rightRail: Frame, rungs: { Frame } }
+type LadderVisual = { data: LadderData, root: ImageLabel }
 type MarkerVisual = { data: { Id: string, X: number, Y: number, Label: string, Icon: string }, root: Frame }
 type BackgroundLayer = {
 	gui: ImageLabel,
@@ -180,13 +180,17 @@ local platformVisuals: { PlatformVisual } = {}
 local ladderVisuals: { LadderVisual } = {}
 local markerVisuals: { MarkerVisual } = {}
 local backgroundLayers: { BackgroundLayer } = {}
-local currentInteractables: { { Id: string, X: number, Y: number, Label: string, Icon: string } } = {}
 local currentRegion = "Village"
 local currentRegionName = "솔바람 마을"
-local cameraX = -22
+local cameraX = WorldConfig.Regions.Village.Spawn.X
+local cameraY = 0
+local function projectY(worldY: number, scale: number, viewportHeight: number)
+	return viewportHeight * 0.70 - (worldY - cameraY) * scale
+end
+
 local inputState = { left = false, right = false, up = false, down = false }
 local lastInputSent = ""
-local skillCooldownUntil = 0
+local readyAt: { [string]: number } = {}
 local periodicInputElapsed = 0
 
 -- One image per depth band keeps the meadow style consistent while each band scrolls independently.
@@ -213,32 +217,13 @@ local function makePlatformVisual(platform: PlatformData)
 	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
 	root.Parent = worldLayer
-	local image = makeImageLabel(root, "TerrainSprite", Art.Platform.Image)
-	image.Size = UDim2.fromScale(1, 1)
-	image.ScaleType = Enum.ScaleType.Tile
-	image.ImageRectOffset = Art.Platform.SourceOffset
-	image.ImageRectSize = Art.Platform.SourceRectSize
-	image.TileSize = UDim2.fromOffset(249, 54)
+	local image = Sprites.new(root, "TerrainSprite", "Ridge")
 	table.insert(platformVisuals, { data = platform, root = root, image = image })
 end
 
 local function makeLadderVisual(ladder: LadderData)
-	local root = Instance.new("Frame")
-	root.Name = ladder.Id
-	root.BackgroundTransparency = 1
-	root.BorderSizePixel = 0
-	root.Parent = worldLayer
-	local leftRail = makeFrame(root, "LeftRail", UDim2.fromOffset(4, 1), Color3.fromRGB(169, 132, 86))
-	local rightRail = makeFrame(root, "RightRail", UDim2.fromOffset(4, 1), Color3.fromRGB(169, 132, 86))
-	local rungs = {}
-	for index = 1, math.max(2, math.floor((ladder.High - ladder.Low) * 1.2)) do
-		local rung = makeFrame(root, "Rung_" .. tostring(index), UDim2.fromOffset(1, 3), Color3.fromRGB(211, 177, 121))
-		table.insert(rungs, rung)
-	end
-	table.insert(
-		ladderVisuals,
-		{ data = ladder, root = root, leftRail = leftRail, rightRail = rightRail, rungs = rungs }
-	)
+	local root = Sprites.new(worldLayer, ladder.Id, "Ladder", 3)
+	table.insert(ladderVisuals, { data = ladder, root = root })
 end
 
 local function addNameplate(sprite, name: string)
@@ -252,6 +237,7 @@ end
 local function makePlayerSprite(userId: number, name: string)
 	local root = Instance.new("Frame")
 	root.Name = "Player_" .. tostring(userId)
+	root.ZIndex = 6
 	root.Size = UDim2.fromOffset(96, 96)
 	root.AnchorPoint = Vector2.new(0.5, 1)
 	root.BackgroundTransparency = 1
@@ -297,6 +283,7 @@ end
 local function makeMonster(id: string, name: string)
 	local root = Instance.new("Frame")
 	root.Name = "Enemy_" .. id
+	root.ZIndex = 5
 	root.Size = UDim2.fromOffset(84, 78)
 	root.AnchorPoint = Vector2.new(0.5, 1)
 	root.BackgroundTransparency = 1
@@ -321,22 +308,35 @@ local function makeMonster(id: string, name: string)
 	return { root = root, scale = scaleObject, image = image, hpBack = hpBack, hpFill = hpFill, nameplate = nameplate }
 end
 
+local buildings = { Guide = "Hall", Quartermaster = "Stall", Smith = "Forge" }
 local function makeMarker(data)
-	local root = makeFrame(worldLayer, "Interact_" .. data.Id, UDim2.fromOffset(94, 32), palette.ink, 0.14)
+	local root = makeFrame(worldLayer, "Interact_" .. data.Id, UDim2.fromOffset(1, 1), palette.ink, 1)
 	root.AnchorPoint = Vector2.new(0.5, 1)
-	addCorner(root, 8)
+	root.ZIndex = 2
+	local building = buildings[data.Id]
+	local decor = Sprites.new(root, "Landmark", building or "Portal")
+	decor.AnchorPoint = Vector2.new(0.5, 1)
+	decor.Position = UDim2.fromScale(if building then 0.36 else 0.5, 1)
+	decor.Size = if building then UDim2.fromScale(1, if data.Id == "Guide" then 0.94 else 0.84) else UDim2.fromScale(0.52, 0.5)
+	if building then
+		local npc = Sprites.new(root, "Villager", data.Id, 2)
+		npc.AnchorPoint = Vector2.new(0.5, 1)
+		npc.Position = UDim2.fromScale(0.5, 1)
+		npc.Size = UDim2.fromScale(if data.Id == "Smith" then 0.32 else 0.21, 0.33)
+	end
+	local plate = makeLabel(root, "Label", data.Label, UDim2.fromOffset(112, 25), palette.cream, 14)
+	plate.BackgroundColor3 = palette.ink
+	plate.BackgroundTransparency = 0.08
+	plate.TextXAlignment = Enum.TextXAlignment.Center
+	plate.Font = Enum.Font.GothamBold
+	plate.ZIndex = 3
+	plate.AnchorPoint = Vector2.new(0.5, 1)
+	plate.Position = UDim2.new(0.5, 0, if building then 0.62 else 0.48, -4)
+	addCorner(plate, 7)
 	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.Color = palette.gold
-	stroke.Transparency = 0.25
-	stroke.Thickness = 1
-	stroke.Parent = root
-	local icon = makeLabel(root, "Icon", data.Icon, UDim2.fromOffset(32, 28), palette.gold, 11)
-	icon.Position = UDim2.fromOffset(5, 2)
-	icon.TextXAlignment = Enum.TextXAlignment.Center
-	icon.Font = Enum.Font.GothamBold
-	local label = makeLabel(root, "Label", data.Label, UDim2.new(1, -40, 1, 0), palette.cream, 10)
-	label.Position = UDim2.fromOffset(36, 0)
-	label.TextTruncate = Enum.TextTruncate.AtEnd
+	stroke.Parent = plate
 	return { data = data, root = root }
 end
 
@@ -543,7 +543,15 @@ modalActionButton.ZIndex = 41
 modalActionButton.Parent = modal
 addCorner(modalActionButton, 8)
 
+local function clearInput()
+	inputState = { left = false, right = false, up = false, down = false }
+	lastInputSent = ""
+	remote:FireServer("Input", inputState)
+end
+UserInputService.WindowFocusReleased:Connect(clearInput)
+
 local function openPanel(screen: string)
+	clearInput()
 	selectedScreen = screen
 	modal.Visible = true
 	modalTitle.Text = if screen == "Shop" then "보급 상점" elseif screen == "Upgrade" then "장비 강화" else "가방 / 장비"
@@ -556,8 +564,7 @@ end
 
 closePanelButton.Activated:Connect(closePanel)
 inventoryButton.Activated:Connect(function()
-	openPanel("Inventory")
-	remote:FireServer("OpenInventory")
+	if modal.Visible then closePanel() else openPanel("Inventory") end
 end)
 modalActionButton.Activated:Connect(function()
 	if selectedScreen == "Shop" then
@@ -595,9 +602,6 @@ end
 
 local attackButton = makeActionButton(skillDock, "AttackButton", "검격", 48, 72, "Z")
 local skillButton = makeActionButton(skillDock, "SkillButton", "돌풍", 123, 72, "X")
-local skillTimer = makeLabel(skillButton, "Cooldown", "", UDim2.fromScale(1, 1), palette.gold, 11)
-skillTimer.TextXAlignment = Enum.TextXAlignment.Center
-skillTimer.Font = Enum.Font.GothamBold
 local dodgeButton = makeActionButton(skillDock, "DodgeButton", "회피", 198, 72, "C")
 local arcButton = makeActionButton(skillDock, "ArcButton", "연속", 273, 82, "V")
 
@@ -642,6 +646,22 @@ local touchDodgeButton = makeTouchButton(actionPad, "Dodge", "회피", 142, 14, 
 local touchArcButton = makeTouchButton(actionPad, "Arc", "연속", 188, 14, 44, 60)
 local touchPotionButton = makeTouchButton(actionPad, "Potion", "물약", 234, 14, 44, 60)
 
+local function timer(button: TextButton)
+	local label = makeLabel(button, "Cooldown", "", UDim2.fromScale(1, 1), palette.gold, 15)
+	label.TextXAlignment = Enum.TextXAlignment.Center
+	label.Font = Enum.Font.GothamBold
+	label.BackgroundColor3 = palette.ink
+	label.BackgroundTransparency = 0.04
+	label.Visible = false
+	addCorner(label, 7)
+	return label
+end
+local cooldownLabels = {
+	Skill = { timer(skillButton), timer(touchSkillButton) },
+	Dodge = { timer(dodgeButton), timer(touchDodgeButton) },
+	Arc = { timer(arcButton), timer(touchArcButton) },
+}
+
 local function refreshDeviceLayout()
 	local ok, preferred = pcall(function()
 		return UserInputService.PreferredInput
@@ -675,6 +695,7 @@ local function sendInput(force: boolean?)
 end
 
 local function setInput(name: string, value: boolean)
+	if modal.Visible and value then return end
 	if inputState[name] == value then
 		return
 	end
@@ -683,10 +704,11 @@ local function setInput(name: string, value: boolean)
 end
 
 local function sendAction(action: string)
+	if modal.Visible then return end
 	remote:FireServer(action)
 end
 
-local function showSlash(skillMove: boolean)
+local function showSlash(action: string, direction: number)
 	if not currentSnapshot then
 		return
 	end
@@ -700,27 +722,24 @@ local function showSlash(skillMove: boolean)
 	if not localState then
 		return
 	end
-	local viewport = camera.ViewportSize
-	local scale = math.clamp(viewport.Y / 20, 18, 40)
-	local direction = localState.facing >= 0 and 1 or -1
-	local length = (if skillMove then 5.3 else 4.4) * scale
-	local thickness = if skillMove then 9 else 6
-	local slashColor = if skillMove then palette.blue else palette.cream
-	local slashName = if skillMove then "GaleArc" else "SwordArc"
-	local slash = makeFrame(fxLayer, slashName, UDim2.fromOffset(length, thickness), slashColor, 0.05)
+	local viewport = worldLayer.AbsoluteSize
+	local scale = math.clamp(viewport.Y / 20, 14, 40)
+	local skillMove = action ~= "Attack"
+	local length = WorldConfig.Actions[action].Range * scale
+	local slash = Sprites.new(fxLayer, "SwordArc", if action == "Arc" then "Arc" else "Slash")
+	Sprites.set(slash, if action == "Arc" then "Arc" else "Slash", direction < 0)
+	slash.Size = UDim2.fromOffset(length, scale * (if skillMove then 3.8 else 2.6))
 	slash.AnchorPoint = Vector2.new(0.5, 0.5)
 	slash.Position = UDim2.fromOffset(
-		viewport.X * 0.5 + (localState.x + direction * 2.65 - cameraX) * scale,
-		viewport.Y * 0.70 - (localState.y + 1.35) * scale
+		viewport.X * 0.5 + (localState.x + direction * (length / scale / 2) - cameraX) * scale,
+		projectY(localState.y + 1.35, scale, viewport.Y)
 	)
-	slash.Rotation = direction * (if skillMove then -23 else 19)
-	addCorner(slash, 5)
 	local tween = TweenService:Create(
 		slash,
 		TweenInfo.new(if skillMove then 0.28 else 0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		{
 			Position = slash.Position + UDim2.fromOffset(direction * 18, -8),
-			BackgroundTransparency = 1,
+			ImageTransparency = 1,
 		}
 	)
 	tween:Play()
@@ -759,24 +778,19 @@ local function jump()
 	sendAction("Jump")
 end
 local function attack()
-	showSlash(false)
 	sendAction("Attack")
 end
 local function skill()
-	skillCooldownUntil = os.clock() + 3.0
-	showSlash(true)
 	sendAction("Skill")
 end
 local function dodge()
 	sendAction("Dodge")
 end
 local function arc()
-	skillCooldownUntil = os.clock() + 7.0
-	showSlash(true)
 	sendAction("Arc")
 end
 local function usePotion()
-	remote:FireServer("UsePotion")
+	sendAction("UsePotion")
 end
 
 jumpButton.InputBegan:Connect(function(inputObject)
@@ -812,6 +826,11 @@ UserInputService.InputBegan:Connect(function(inputObject, _processed)
 	if inputObject.UserInputType ~= Enum.UserInputType.Keyboard then
 		return
 	end
+	if UserInputService:GetFocusedTextBox() then return end
+	if modal.Visible then
+		if inputObject.KeyCode == Enum.KeyCode.I or inputObject.KeyCode == Enum.KeyCode.E then closePanel() end
+		return
+	end
 	local inputName = keyInputs[inputObject.KeyCode]
 	if inputName then
 		setInput(inputName, true)
@@ -833,7 +852,6 @@ UserInputService.InputBegan:Connect(function(inputObject, _processed)
 		sendAction("Interact")
 	elseif inputObject.KeyCode == Enum.KeyCode.I then
 		openPanel("Inventory")
-		remote:FireServer("OpenInventory")
 	end
 end)
 
@@ -852,9 +870,9 @@ local function showPopup(text: string, worldX: number, worldY: number, color: Co
 	popup.AnchorPoint = Vector2.new(0.5, 1)
 	popup.TextXAlignment = Enum.TextXAlignment.Center
 	popup.Font = Enum.Font.GothamBold
-	local viewport = camera.ViewportSize
-	local scale = math.clamp(viewport.Y / 20, 18, 40)
-	local screenY = viewport.Y * 0.70 - worldY * scale
+	local viewport = worldLayer.AbsoluteSize
+	local scale = math.clamp(viewport.Y / 20, 14, 40)
+	local screenY = projectY(worldY, scale, viewport.Y)
 	popup.Position = UDim2.fromOffset(viewport.X / 2 + (worldX - cameraX) * scale, screenY - 20)
 	local tween = TweenService:Create(popup, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		Position = popup.Position - UDim2.fromOffset(0, 36),
@@ -894,10 +912,12 @@ local function clearWorld()
 end
 
 local function applyWorld(world: WorldPacket)
+	closePanel()
 	clearWorld()
 	currentRegion = world.region
+	cameraX = WorldConfig.Regions[world.region].Spawn.X
+	cameraY = 0
 	currentRegionName = world.name
-	currentInteractables = world.interactables
 	regionName.Text = world.name
 	for _, platform in ipairs(world.platforms) do
 		makePlatformVisual(platform)
@@ -931,10 +951,21 @@ local function updatePanel(localState: PlayerSnapshot?)
 		modalActionButton.Text = "회복 물약 구매 · 5 Gold"
 		modalActionButton.Visible = true
 	elseif selectedScreen == "Upgrade" then
-		local swordText = if localState.weaponId == "weapon_practice" then "수련 장검 장착 중" else "수련 장검을 인벤토리에 보유"
-		modalSummary.Text = swordText .. string.format("\n필요: 20 Gold + 숲의 파편 1개 · 보유 %d Gold / %d 파편", localState.gold, localState.shards)
+		local sword = nil
+		for _, item in ipairs(localState.inventory) do
+			if item.id == "weapon_practice" then sword = item end
+		end
+		local canUpgrade = sword ~= nil and sword.upgrade < 1
+		local cost = WorldConfig.Progression
+		if not sword then
+			modalSummary.Text = "잎등이 토벌 의뢰를 완료하면 수련 장검을 받을 수 있습니다."
+		elseif not canUpgrade then
+			modalSummary.Text = "수련 장검 +1  ·  최대 강화 완료"
+		else
+			modalSummary.Text = string.format("수련 장검  →  수련 장검 +1\n골드 %d / %d    숲의 파편 %d / %d", localState.gold, cost.UpgradeGoldCost, localState.shards, cost.UpgradeShardCost)
+		end
 		modalActionButton.Text = "수련 장검 +1 강화"
-		modalActionButton.Visible = true
+		modalActionButton.Visible = canUpgrade
 	else
 		modalSummary.Text = string.format("Lv.%d    HP %d/%d    MP %d/%d\nGold %d    숲의 파편 %d", localState.level, localState.hp, localState.maxHp, localState.mp, localState.maxMp, localState.gold, localState.shards)
 		modalActionButton.Visible = false
@@ -956,12 +987,6 @@ local function updatePanel(localState: PlayerSnapshot?)
 			end
 		end
 	end
-	for _, marker in ipairs(markerVisuals) do
-		marker.root.Position = UDim2.fromOffset(
-			projectX(marker.data.X, scale, viewport.X),
-			projectY(marker.data.Y, scale, viewport.Y) - 14
-		)
-	end
 end
 
 remote.OnClientEvent:Connect(function(message: string, payload: any)
@@ -972,6 +997,7 @@ remote.OnClientEvent:Connect(function(message: string, payload: any)
 		currentSnapshot = snapshot
 		local present = {}
 		for _, state in ipairs(snapshot.players) do
+			if state.userId == localPlayer.UserId then updatePanel(state) end
 			present[state.userId] = true
 			if not playerSprites[state.userId] then
 				playerSprites[state.userId] = makePlayerSprite(state.userId, state.name)
@@ -995,6 +1021,11 @@ remote.OnClientEvent:Connect(function(message: string, payload: any)
 				sprite.root:Destroy()
 				monsterSprites[id] = nil
 			end
+		end
+	elseif message == "ActionUsed" then
+		readyAt[payload.action] = payload.readyAt
+		if payload.action ~= "Dodge" then
+			showSlash(payload.action, payload.facing)
 		end
 	elseif message == "Hit" and type(payload) == "table" then
 		local userId = tonumber(payload.target)
@@ -1028,13 +1059,17 @@ local function projectX(worldX: number, scale: number, viewportWidth: number, fa
 	return viewportWidth * 0.5 + (worldX - cameraX * scrollFactor) * scale
 end
 
-local function projectY(worldY: number, scale: number, viewportHeight: number)
-	return viewportHeight * 0.70 - worldY * scale
-end
 
 local function updateWorldVisuals(scale: number, viewport: Vector2)
+	for _, marker in ipairs(markerVisuals) do
+		marker.root.Size = UDim2.fromOffset(9 * scale, 9 * scale)
+		marker.root.Position = UDim2.fromOffset(
+			projectX(marker.data.X, scale, viewport.X),
+			projectY(marker.data.Y, scale, viewport.Y) + 2
+		)
+	end
 	for _, layer in ipairs(backgroundLayers) do
-		local width = layer.worldWidth * scale
+		local width = math.max(layer.worldWidth * scale, viewport.X + 64 * layer.factor * scale, viewport.Y / layer.heightRatio)
 		local height = width * layer.heightRatio
 		layer.gui.Size = UDim2.fromOffset(width, height)
 		layer.gui.Position = UDim2.fromOffset(
@@ -1045,28 +1080,16 @@ local function updateWorldVisuals(scale: number, viewport: Vector2)
 	for _, visual in ipairs(platformVisuals) do
 		local platform = visual.data
 		local width = (platform.Right - platform.Left) * scale
-		local height = math.max(24, scale * Art.Platform.VisualHeightInWorld)
+		local height = scale * (if platform.Top == 0 then 4.8 else 2.8)
 		visual.root.Size = UDim2.fromOffset(width, height)
 		visual.root.Position =
-			UDim2.fromOffset(projectX(platform.Left, scale, viewport.X), projectY(platform.Top, scale, viewport.Y))
-		visual.image.TileSize = UDim2.fromOffset(height * Art.Platform.TileAspect, height)
+			UDim2.fromOffset(projectX(platform.Left, scale, viewport.X), projectY(platform.Top, scale, viewport.Y) - height * 0.12)
 	end
 	for _, visual in ipairs(ladderVisuals) do
 		local ladder = visual.data
-		local left = projectX(ladder.X, scale, viewport.X) - scale * 0.43
 		local top = projectY(ladder.High, scale, viewport.Y)
-		local height = (ladder.High - ladder.Low) * scale
-		visual.root.Position = UDim2.fromOffset(left, top)
-		visual.root.Size = UDim2.fromOffset(scale * 0.86, height)
-		visual.leftRail.Size = UDim2.fromOffset(math.max(3, scale * 0.1), height)
-		visual.leftRail.Position = UDim2.fromOffset(0, 0)
-		visual.rightRail.Size = UDim2.fromOffset(math.max(3, scale * 0.1), height)
-		visual.rightRail.Position = UDim2.new(1, -math.max(3, scale * 0.1), 0, 0)
-		for index, rung in ipairs(visual.rungs) do
-			local y = height * (index / (#visual.rungs + 1))
-			rung.Size = UDim2.fromOffset(scale * 0.75, math.max(2, scale * 0.08))
-			rung.Position = UDim2.fromOffset(scale * 0.05, y)
-		end
+		visual.root.Position = UDim2.fromOffset(projectX(ladder.X, scale, viewport.X) - scale * 0.8, top - scale * 0.18)
+		visual.root.Size = UDim2.fromOffset(1.6 * scale, (ladder.High - ladder.Low + 0.28) * scale)
 	end
 end
 
@@ -1099,7 +1122,11 @@ local function updateSprite(
 
 	local cellSize = Art.Character.CellSize
 	local frame = if state.facing >= 0 then Art.Character.Frames.Idle else Art.Character.Frames.IdleLeft
-	if state.action == "move" or state.action == "climb_up" or state.action == "climb_down" then
+	local climbing = string.sub(state.action, 1, 6) == "climb_"
+	if climbing then
+		sprite.image.Image = Art.Traversal.Image
+		frame = if state.action == "climb_down" then Art.Traversal.Frames.ClimbDown else Art.Traversal.Frames.ClimbUp
+	elseif state.action == "move" then
 		frame = if state.facing >= 0 then Art.Character.Frames.Move else Art.Character.Frames.MoveLeft
 	elseif state.action == "attack" and state.weaponColumn == 0 then
 		frame = if state.facing >= 0 then Art.Character.Frames.Attack else Art.Character.Frames.AttackLeft
@@ -1114,7 +1141,9 @@ local function updateSprite(
 		sprite.image.Image = Art.Traversal.Image
 		frame = Art.Traversal.Frames.Fall
 	end
-	if state.action ~= "jump" and state.action ~= "fall" then
+	if climbing or state.action == "jump" or state.action == "fall" then
+		cellSize = Art.Traversal.CellSize
+	else
 		sprite.image.Image = Art.Character.Image
 	end
 	sprite.image.ImageRectSize = cellSize
@@ -1128,7 +1157,7 @@ local function updateSprite(
 		equipmentColumn * Art.Weapon.CellSize.X,
 		equipmentRow * Art.Weapon.CellSize.Y
 	)
-	sprite.weapon.Visible = state.weaponColumn >= 0 and state.action ~= "dead" and not (state.action == "attack" and state.weaponColumn == 0)
+	sprite.weapon.Visible = not climbing and state.weaponColumn >= 0 and state.action ~= "dead" and not (state.action == "attack" and state.weaponColumn == 0)
 	if state.facing >= 0 then
 		sprite.weapon.AnchorPoint = Vector2.new(0.04, 0.5)
 		sprite.weapon.Position = UDim2.new(0.58, 0, 0.67, 0)
@@ -1209,28 +1238,23 @@ local function updateHud(localState: PlayerSnapshot?, snapshot: Snapshot, now: n
 		questTitle.Text = localState.quest.title
 		questObjective.Text = localState.quest.objective
 		questProgress.Text = string.format("%d / %d", localState.quest.progress, localState.quest.target)
-		updatePanel(localState)
-		local nearest = nil
-		local nearestDistance = 4.2
-		for _, target in ipairs(currentInteractables) do
-			local dx = target.X - localState.x
-			local dy = target.Y - localState.y
-			local distance = math.sqrt(dx * dx + dy * dy)
-			if math.abs(dy) <= 2 and distance <= nearestDistance then
-				nearest = target
-				nearestDistance = distance
-			end
-		end
-		interactionHint.Visible = nearest ~= nil
+		local nearest = WorldConfig.nearest(localState.region, localState.x, localState.y)
+		interactionHint.Visible = nearest ~= nil and not modal.Visible
 		if nearest then
 			interactionText.Text = "[E] " .. nearest.Label
 		end
-		local region = if currentRegion == "Village" then { Left = -32, Right = 32 } else if currentRegion == "Boss" then { Left = -32, Right = 32 } else { Left = -34, Right = 34 }
+		local region = WorldConfig.Regions[localState.region].Bounds
 		local xRatio = math.clamp((localState.x - region.Left) / math.max(1, region.Right - region.Left), 0, 1)
 		miniDot.Position = UDim2.fromOffset(16 + xRatio * 140, 38)
 	end
-	local remaining = math.max(0, skillCooldownUntil - now)
-	skillTimer.Text = if remaining > 0.02 then string.format("%.1f", remaining) else ""
+	local serverTime = workspace:GetServerTimeNow()
+	for action, labels in pairs(cooldownLabels) do
+		local remaining = (readyAt[action] or 0) - serverTime
+		for _, label in ipairs(labels) do
+			label.Visible = remaining > 0
+			if label.Visible then label.Text = string.format("%.1f", math.ceil(remaining * 10) / 10) end
+		end
+	end
 	if noticePlate.Visible and now >= noticeExpires then
 		noticePlate.Visible = false
 	end
@@ -1242,8 +1266,8 @@ RunService.RenderStepped:Connect(function(dt)
 	if not currentSnapshot then
 		return
 	end
-	local viewport = camera.ViewportSize
-	local scale = math.clamp(viewport.Y / 20, 18, 40)
+	local viewport = worldLayer.AbsoluteSize
+	local scale = math.clamp(viewport.Y / 20, 14, 40)
 	local now = os.clock()
 	local localState: PlayerSnapshot? = nil
 	for _, state in ipairs(currentSnapshot.players) do
@@ -1254,6 +1278,10 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	if localState then
 		cameraX += (localState.x - cameraX) * math.min(1, 9 * dt)
+		-- Stay steady for ground jumps, then keep the upper ledge and the player in view.
+		local targetY = math.max(0, localState.y - math.min(7, viewport.Y * 0.32 / scale))
+		cameraY += (targetY - cameraY) * (1 - math.exp(-12 * dt))
+		cameraY = math.min(cameraY, math.max(0, localState.y + 1.5))
 	end
 	updateWorldVisuals(scale, viewport)
 	for _, state in ipairs(currentSnapshot.players) do
